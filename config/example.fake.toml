@@ -1,0 +1,51 @@
+# Example THROVEX configuration using the fake backend (no model needed).
+# The fake backend is deterministic test machinery: its latencies are NOT inference performance.
+
+[server]
+host = "127.0.0.1"
+port = 8000
+model_name = "fake-model"
+default_max_tokens = 64
+
+[backend]
+name = "fake"
+[backend.options]
+slots = 2
+ctx_per_slot = 2048
+decode_s_per_token = 0.01
+
+[queue]
+max_size = 16
+
+[scheduler]
+name = "sjf-estimate"
+
+[estimator]
+name = "heuristic-v1"
+[estimator.options]
+prefill_tokens_per_s = 2000.0
+decode_tokens_per_s = 100.0
+
+[[admission.policies]]
+name = "feasibility"
+[admission.policies.options]
+clamp = false
+
+[[admission.policies]]
+name = "backlog-budget"
+[admission.policies.options]
+max_backlog_s = 30.0
+
+[timeouts]
+queue_s = 20.0
+execution_s = 120.0
+
+[limits]
+stream_buffer = 256
+
+[telemetry]
+trace = true
+include_token_times = true
+
+[run]
+output_dir = "runs"

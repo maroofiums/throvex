@@ -1,0 +1,8 @@
+# Scrape THROVEX running on the host at port 8000 (change the target if you use another port).
+global:
+  scrape_interval: 5s
+scrape_configs:
+  - job_name: throvex
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["host.docker.internal:8000"]

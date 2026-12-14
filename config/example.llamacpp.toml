@@ -1,0 +1,46 @@
+# Example configuration for a real llama.cpp backend. EDIT the two paths.
+# Run scripts/verify_llamacpp.py against the SAME binary first: several assumptions in the
+# adapter (context split per slot, stream abort, ignore_eos) are unverified until you do.
+
+[server]
+host = "127.0.0.1"
+port = 8000
+default_max_tokens = 128
+
+[backend]
+name = "llamacpp"
+[backend.options]
+binary = "/path/to/llama-server"          # the pinned build
+model_path = "/path/to/model.gguf"
+slots = 2                                 # llama-server -np
+ctx_total = 4096                          # llama-server -c (divided across slots, to verify)
+threads = 4                               # set to your physical core count budget
+startup_timeout_s = 300
+cache_prompt = true
+hash_model = true                         # records the model SHA-256 in the manifest (slow once)
+# Benchmark determinism: fixed output length and greedy decoding (verify ignore_eos with the script)
+request_overrides = { temperature = 0, ignore_eos = true }
+
+[queue]
+max_size = 32
+
+[scheduler]
+name = "fcfs"
+
+[[admission.policies]]
+name = "feasibility"
+
+[timeouts]
+queue_s = 60.0
+execution_s = 600.0
+
+[limits]
+stream_buffer = 256
+
+[tokens]
+# Replace with the values printed by scripts/verify_llamacpp.py (check C10) for your model.
+chars_per_token = 4.0
+per_message_overhead = 4
+
+[run]
+output_dir = "runs"

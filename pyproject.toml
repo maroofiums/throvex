@@ -1,0 +1,71 @@
+[project]
+name = "throvex"
+version = "0.0.0"
+description = "Hardware-aware LLM inference orchestration framework (Stage 0: design only)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "httpx",
+  "pydantic>=2",
+  "pydantic-settings",
+  "prometheus-client",
+  "psutil",
+  "typer",
+]
+
+[project.optional-dependencies]
+bench = ["numpy", "scipy", "pandas", "matplotlib"]
+gpu = ["nvidia-ml-py"]   # V2 only; unused in V1
+otel = ["opentelemetry-api", "opentelemetry-sdk"]   # V2 only
+
+[dependency-groups]
+dev = [
+  "pytest",
+  "pytest-asyncio",
+  "pytest-cov",
+  "hypothesis",
+  "respx",
+  "ruff",
+  "mypy",
+  "types-psutil",
+  "pre-commit",
+]
+
+[project.scripts]
+throvex = "throvex.cli:app"
+throvex-bench = "throvex_bench.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/throvex", "src/throvex_bench"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/stubs/*" = ["ASYNC230", "ASYNC240"]  # test stub, blocking calls are fine
+"src/throvex_bench/workloads.py" = ["E501"]  # data tables
+"src/throvex_bench/report.py" = ["E501"]  # report formatting
+"src/throvex_bench/cli.py" = ["E501"]  # help text and messages
+"scripts/*" = ["E501", "ASYNC220", "ASYNC221", "ASYNC230", "ASYNC240", "B905"]  # standalone operator script
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["slow: needs a real GGUF model and llama-server"]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
