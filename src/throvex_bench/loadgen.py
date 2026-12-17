@@ -28,6 +28,7 @@ async def _one(
     scheduled_s: float,
     body_extra: dict[str, Any],
     chars_per_token: float,
+    seed_tag: str,
 ) -> dict[str, Any]:
     sent = time.monotonic()
     rec: dict[str, Any] = {
@@ -37,11 +38,14 @@ async def _one(
         "status": None, "server_request_id": None, "first_chunk_s": None, "end_s": None,
         "chunks": 0, "error": None,
     }  # fmt: skip
-    body = {"model": "bench", "stream": True, "max_tokens": pr.max_tokens,
-            "messages": [
-                {"role": "user", "content": synth_prompt(pr.prompt_tokens, chars_per_token)}
-            ],
-            **body_extra}  # fmt: skip
+    prompt = synth_prompt(pr.prompt_tokens, chars_per_token, seed=f"{seed_tag}:{pr.id}")
+    body = {
+        "model": "bench",
+        "stream": True,
+        "max_tokens": pr.max_tokens,
+        "messages": [{"role": "user", "content": prompt}],
+        **body_extra,
+    }
     headers = {"X-Throvex-Priority": str(pr.priority), "X-Throvex-Client-Id": pr.client_id}
     try:
         async with client.stream("POST", "/v1/chat/completions", json=body, headers=headers) as r:
@@ -85,7 +89,15 @@ async def run_trace(
                 await asyncio.sleep(delay)
             tasks.append(
                 asyncio.create_task(
-                    _one(client, pr, t0, scheduled, body_extra or {}, chars_per_token)
+                    _one(
+                        client,
+                        pr,
+                        t0,
+                        scheduled,
+                        body_extra or {},
+                        chars_per_token,
+                        str(trace.meta["seed"]),
+                    )
                 )
             )
         records = await asyncio.gather(*tasks)

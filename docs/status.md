@@ -50,3 +50,10 @@ Last updated: Stage 1, slices 8 and 9. Implemented rows are unit-tested only; **
 | ML estimator, adaptive scheduling, slot save/restore preemption | Research | Proposed | THROVEX | none |
 | CPU/GPU placement | Research | Proposed | THROVEX | none |
 | Additional engines, multi-GPU, distributed, native components | Long-term | Proposed | n/a | none |
+| Unique per-request benchmark and calibration prompts (prefix-cache safe) | V1 | Implemented | THROVEX | unit tests, mutation-checked; found by reading slim-serve |
+| `max_wait_s` derived metric (max of TTFT and largest inter-token gap) | V1 | Implemented | THROVEX | unit test |
+| Adapter refuses `--kv-unified` (per-slot context assumption) | V1 | Implemented | THROVEX | unit test |
+
+| Normalized latency metric (e2e / output tokens) | V1 | Implemented | THROVEX | unit test |
+| `calibrate` suggests SLOs as 5x / 25x of per-token time at concurrency 1 | V1 | Implemented | THROVEX | unit test (fake backend) |
+| One-command synthetic demo (`scripts/demo.py`) and overhead experiment (`scripts/measure_overhead.py`) | V1 | Implemented | THROVEX | run end to end on 2026-12-16; raw overhead artifacts in `bench/results/` |

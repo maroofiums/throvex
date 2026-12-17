@@ -28,6 +28,8 @@ independently.
 Never fabricate functionality or performance. Profile before optimizing. Report negative results.
 Distinguish what THROVEX does from what the backend does.
 
+See `RUNNING.md` for the demo, the fake-backend server, and the real llama.cpp procedure.
+
 ## Try it (fake backend only)
 
 The server runs end to end against a deterministic fake backend. A llama.cpp adapter exists but

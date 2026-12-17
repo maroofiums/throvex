@@ -11,6 +11,25 @@ Record every deviation. Never edit a result after the fact.
 - `throvex hardware` prints what THROVEX sees and warns about governor and battery.
 - Build llama.cpp from ONE commit and write the commit hash down. Use the same binary for every step.
 
+### Additions from the reading (2026-12-14)
+
+- Leave one physical core free for THROVEX and the load generator: pass `threads = physical cores - 1`
+  in `[backend.options]` (or `taskset`) so they do not steal cycles from llama-server.
+- Run every comparison within the same session, back to back, laptop plugged in, governor
+  `performance`; note the warnings `throvex hardware` prints.
+- Prompts are now unique per request, so TTFT includes real prefill. Do not set a fixed prompt.
+- For capacity runs, consider `--cache-ram 0` in `extra_args` so the host prompt cache does not grow
+  memory during the run (it is reported to add about 2 GiB in one setup). Do not pass `--kv-unified`.
+- Do not compare generated text across runs; only lengths and timings.
+
+### Additions from the second reading round (2026-12-15)
+
+- After `throvex calibrate`, take the SLOs from `suggested_slo` in `calibration.json` (strict = 5x,
+  relaxed = 25x of the per-token time at concurrency 1) and pass them to `throvex-bench report`
+  (`--slo-tpot-s`). Do not use an arbitrary constant.
+- When you have time, add a long-prompt interference run: one decode-heavy request streaming while a
+  long prompt arrives on another slot, and record the largest inter-token gap (question EQ5).
+
 ## 1. Verify llama.cpp behavior (package 10 sign-off)
 
 ```

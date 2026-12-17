@@ -114,3 +114,54 @@ Status: Stage 0 draft. No experiment has been run. No result is claimed.
 EQ2 (overhead) and EQ1 (capacity surface) first, because every later hypothesis depends on
 knowing capacity and overhead. EQ3 and EQ4 next. Then H4, H1, H2, H3. H5 and H6 after V2 features
 exist. H7 when hardware exists.
+
+## 5. Amendments before any experiment (2026-12-14, after reading)
+
+These amend the pre-registration before any run exists, so they are not post-hoc.
+
+- **H1 variants.** Compare four orderings on identical traces: (a) FCFS; (b) prompt-length-only
+  (known exactly); (c) `max_tokens`-only; (d) the heuristic estimator (prompt and output together).
+  Then add ageing where starvation appears. Reason: on CPU the known prompt cost may carry most of
+  the benefit (Fu et al. report prefill as 5% to 8% of time on GPU, a ratio that does not hold on CPU).
+  Report per-class p95 queue wait, and `max_wait_s` (max of TTFT and the largest inter-token gap).
+- **H2 error shapes.** Inject at least two error shapes at each tau level: uniform rank shuffle
+  and "shuffle only the shortest 70%" versus "only the longest 70%". Fu et al. found equal tau with
+  1.8x different latency, so tau alone is not an adequate explanatory variable; report latency against
+  both tau and error shape.
+- **H3 premise.** The only evidence is a pilot (FIFO admission moved median TTFT from 1.3 s to 6.8 s
+  with 10k-token documents). Run the FIFO baseline first and confirm the effect exists on our setup
+  before testing a fix; if it does not appear, H3 is dropped, not rescued.
+- **H4 metric and prior.** Sweep slots below and above saturation and report BOTH TTFT and
+  per-token latency plus goodput with both SLO terms. Prior from 2612.02487 (not our result): extra
+  concurrency lifts throughput only while spare CPU capacity exists, and raises per-token time.
+- **Protocol additions.** Compare policies within one session (same warm state, thermals); never
+  assert output-text equality across policies (batch composition changes greedy output); reserve one
+  core for THROVEX and the load generator; optionally commit numeric outcome predictions per
+  experiment grid before running it.
+
+## 6. Amendments before any experiment (2026-12-15, after the second reading round)
+
+Still before any run exists.
+
+- **H1 predictions (falsifiable, from FastServe Figure 14).** Prompt-length-only ordering should do
+  best on W2 (prefill-heavy) and no better than output-aware orderings on W3 (decode-heavy); the
+  combined estimator should be competitive on both. If prompt-only wins W3 or loses W2, the
+  prediction fails and is reported as such.
+- **H4 factors.** Add `-b` / `-ub` (batch size) and a concurrency cap below the slot count to the EQ1
+  grid. Capacity is defined as the highest offered rate where P99 inter-token latency meets the SLO
+  and the median queue wait stays below 2 s [T] (Sarathi-Serve).
+- **H5 restated.** H5a: reproduce basic VTC versus FCFS on CPU (replication; service difference as
+  defined in the VTC paper, compared with its bound `2*max(w_p*L_input, w_q*M)`). H5b: calibrated
+  weights from `calibrate` versus default weights, compared directly. H5c: VTC charged with the
+  THROVEX estimate at dispatch and corrected at completion. Also run VTC's isolation test (a
+  well-behaved client's first-token latency while another client's rate increases). Needs the SDK
+  hooks listed in the spec before it can be implemented.
+- **H6 baseline.** The comparison point is "cancel and recompute". Measure save and restore time
+  against remaining work; per FastServe, the ratio decides. Fairness motivation: VTC Theorem 4.8.
+- **EQ5 (new).** Generation stalls: the largest inter-token gap of running slots when a long prompt
+  arrives, as a function of prompt length and `-b` / `-ub`, on CPU llama.cpp.
+- **EQ6 (new).** Measured saturation rate versus the rate implied by calibrated per-token costs.
+  Reported as a ratio; no threshold.
+- **SLO defaults.** Strict and relaxed TPOT SLOs are 5x and 25x the per-token time measured at
+  concurrency 1 by `calibrate` (Sarathi-Serve), instead of arbitrary constants.
+- **Metrics.** Also report normalized latency (e2e / output tokens) for comparison with the literature.

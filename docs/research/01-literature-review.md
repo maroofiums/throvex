@@ -15,8 +15,9 @@ before any novelty claim is an R2 read of every entry tagged *priority* (see sec
 A reference with "from citation only" was found in another paper's reference list and not
 independently confirmed.
 
-Search limits: one fetch of a full paper (arXiv 2612.02487) was blocked by a rate limit, so that
-paper is R0 (snippets only). No claim about it should be repeated before an R2 read.
+Update 2026-12-14: arXiv:2612.02487, slim-serve, Narwhal and Fu et al. (learning to rank) have now
+been read; see `04-reading-notes.md` for what was read, depth and corrections. Those four entries
+below keep their original R0 summaries; where a summary was wrong or overstated, section 9 says so.
 
 ## 1. Engine-level scheduling (the layer THROVEX does NOT own)
 
@@ -123,3 +124,32 @@ page and its Arrow reference, (4) Fu et al. learning-to-rank, (5) FastServe NSDI
 (6) VTC, (7) Li/Dai/Peng, (8) Sarathi-Serve. Still unread and not yet searched: SGLang
 (RadixAttention), Splitwise, Andes (QoE), Llumnix, Mooncake, Vidur (simulator), GuideLLM and vLLM
 benchmark tooling.
+
+## 9. Corrections and updates after reading (2026-12-14)
+
+- **Fu et al. (learning to rank):** the headline "2.8x" is P90 per-token latency against the
+  Perception-Only baseline in a 2k-request burst, and "6.5x" is for generating synthetic data when
+  short responses are preferred (it generates fewer tokens). Do not quote them as general speedups.
+  The method is preemptive and iteration-level. Now R2 (v1 text).
+- **arXiv:2612.02487:** summary above was accurate. Added: it needs a patched llama.cpp; stock
+  llama.cpp commits all KV at start-up; CPU throughput saturates near 10 concurrent sequences on
+  15 cores; the FIFO "short behind long" delay was a pilot (TTFT 1.3 s to 6.8 s). Now R2.
+- **slim-serve and Narwhal:** README-level reads. Narwhal is far more capable than the earlier
+  one-line summary suggested (SLO-aware predictive admission, measured profiles, HA routers,
+  version 0.58.0 by 11 Dec 2026). Neither is peer reviewed.
+- **New leads:** Ao et al. arXiv:2606.15555; SLINFER (HPCA 2026); Arrow arXiv:2505.11916.
+
+## 10. Corrections and updates after the second reading round (2026-12-15)
+
+- **FastServe:** the arXiv PDF I read reports up to 31.4x average and 17.9x tail throughput gains over
+  vLLM; other versions report different figures, so quote only with a version. Preemptive, GPU.
+- **Li et al. (arXiv:2504.07347):** authors are Dai, Deng, Li, Peng in v3 (18 May 2026), not "Li, Dai,
+  Peng". The stability result is for an engine-level batch model; with a batch-size limit the stability
+  region changes and filling the batch is not always optimal.
+- **VTC:** the "2x tight bound" is an upper bound of twice `max(w_p*L_input, w_q*M)` against a lower
+  bound of `w_q*M` for any non-preemptive work-conserving scheduler. The paper includes a profiled cost
+  function variant and a length-prediction variant.
+- **Sarathi-Serve:** engine-level; defines capacity with a 2 s median scheduling-delay bound and TBT
+  SLOs at 5x and 25x of an uninterfered decode iteration.
+- Depth tags in the tables above are superseded: these four, plus arXiv:2612.02487 and Fu et al., are
+  now R2 (see `04-reading-notes.md`).

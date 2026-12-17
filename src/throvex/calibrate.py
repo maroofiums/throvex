@@ -23,7 +23,7 @@ import statistics
 import time
 from typing import Any
 
-from throvex.api.tokens import ApproxTokenCounter
+from throvex.core.prompts import unique_prompt
 from throvex.core.stats import linear_fit
 from throvex.sdk.protocols import InferenceBackend
 from throvex.sdk.types import BackendRequest, ChatMessage
@@ -32,10 +32,9 @@ MIN_R2 = 0.8  # [T] provisional goodness-of-fit gate for reporting a prefill rat
 _CANDIDATE_PROMPTS = (32, 128, 256, 512, 1024)
 
 
-def _prompt(tokens: int, counter: ApproxTokenCounter) -> tuple[ChatMessage, ...]:
-    """Filler text sized so the gateway's approximate counter reports about ``tokens`` tokens."""
-    words = max(1, round(tokens * 4 / 6))
-    return (ChatMessage("user", " ".join(["lorem"] * words)),)
+def _prompt(tokens: int, seed: str) -> tuple[ChatMessage, ...]:
+    """Unique filler text of about ``tokens`` tokens (unique so a prefix cache cannot skew TTFT)."""
+    return (ChatMessage("user", unique_prompt(tokens, seed)),)
 
 
 async def _timed(
@@ -63,21 +62,21 @@ async def calibrate_backend(
     decode_tokens: int = 48,
 ) -> dict[str, Any]:
     cap = backend.capacity()
-    counter = ApproxTokenCounter()
     lengths = [n for n in _CANDIDATE_PROMPTS if n + decode_tokens < cap.ctx_per_slot]
     if len(lengths) < 2:
         raise ValueError("context per slot is too small for at least two prompt lengths")
     warnings: list[str] = []
 
     # ---- prefill -------------------------------------------------------------------------
-    msgs = _prompt(16, counter)
+    msgs = _prompt(16, "cal-warm")
     await _timed(backend, "cal-warm", msgs, 16, 1)  # first request often pays one-time costs
     by_p: dict[int, list[float]] = {}
     exact = True
     points: list[dict[str, float]] = []
     for n in lengths:
         for r in range(repeats):
-            res = await _timed(backend, f"cal-pf-{n}-{r}", _prompt(n, counter), n, 1)
+            rid = f"cal-pf-{n}-{r}"
+            res = await _timed(backend, rid, _prompt(n, rid), n, 1)
             if not res["times"]:
                 continue
             actual = (res["usage"] or {}).get("prompt_tokens")
@@ -113,7 +112,13 @@ async def calibrate_backend(
         for r in range(repeats):
             batch = await asyncio.gather(
                 *(
-                    _timed(backend, f"cal-dec-{c}-{r}-{i}", _prompt(16, counter), 16, decode_tokens)
+                    _timed(
+                        backend,
+                        f"cal-dec-{c}-{r}-{i}",
+                        _prompt(16, f"cal-dec-{c}-{r}-{i}"),
+                        16,
+                        decode_tokens,
+                    )
                     for i in range(c)
                 )
             )
@@ -146,6 +151,16 @@ async def calibrate_backend(
         recommended["decode_tokens_per_s"] = round(
             by_c[str(max(int(k) for k in by_c))]["per_stream_tokens_per_s"], 2
         )
+    suggested_slo = None
+    if "1" in by_c:
+        tpot1 = 1.0 / by_c["1"]["per_stream_tokens_per_s"]
+        suggested_slo = {
+            "basis": "multiples of the measured per-token time at concurrency 1 (Sarathi-Serve "
+            "uses 5x for a strict and 25x for a relaxed P99 TBT SLO)",
+            "tpot_s_at_c1": tpot1,
+            "tpot_strict_s": round(5 * tpot1, 6),
+            "tpot_relaxed_s": round(25 * tpot1, 6),
+        }
     return {
         "schema": "throvex.calibration/0",
         "unix_time": time.time(),
@@ -170,5 +185,6 @@ async def calibrate_backend(
             ),
         },
         "recommended_estimator_options": recommended,
+        "suggested_slo": suggested_slo,
         "warnings": warnings,
     }

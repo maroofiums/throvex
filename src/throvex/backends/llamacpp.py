@@ -97,6 +97,11 @@ class LlamaCppBackend:
             raise ValueError("require slots >= 1 and ctx_total >= slots")
         if startup_timeout_s <= 0 or restart_wait_s <= 0 or max_restarts < 0:
             raise ValueError("invalid timeout or restart settings")
+        if any(a in ("--kv-unified", "-kvu") for a in (extra_args or [])):
+            raise ValueError(
+                "a unified KV cache (--kv-unified / -kvu) removes the fixed per-slot context this "
+                "adapter's feasibility check assumes; it is not supported in V1"
+            )
         self._binary, self._model = binary, model_path
         self._external_url = base_url
         self._slots, self._ctx_total, self._threads = slots, ctx_total, threads

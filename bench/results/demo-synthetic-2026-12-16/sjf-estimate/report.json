@@ -1,0 +1,322 @@
+{
+  "schema": "throvex.report/0",
+  "label": "sjf-estimate",
+  "inputs": {
+    "client_log": {
+      "path": "/tmp/throvex-demo-afwipve_/client-sjf-estimate.jsonl",
+      "sha256": "acaa581416c6935ec4f10c8c9e860dea6d4fd0358a2bb3e29ab9e1d29489180e"
+    },
+    "server_trace": {
+      "path": "/tmp/throvex-demo-afwipve_/runs/demo-sjf-estimate/trace.jsonl",
+      "sha256": "3fe85e747b2e81e10d9451e9318b4034e53f89c054e0df96abb46a1af6442c76"
+    },
+    "manifest": {
+      "path": "/tmp/throvex-demo-afwipve_/runs/demo-sjf-estimate/manifest.json",
+      "sha256": "fcecfa5105100a0a11bf267fb893fb5031dbe7e47b76755bef7e2182aa84bdf5"
+    }
+  },
+  "workload": {
+    "name": "W4",
+    "sha256": "a67c882f7f40822ee04c4f0c85fe3bb0ce342b093caff6dc284ba8708d1cfe07",
+    "arrival": {
+      "rate_rps": 18.0,
+      "type": "poisson"
+    },
+    "seed": 11,
+    "n_planned": 400,
+    "time_compression": 1.0
+  },
+  "environment": {
+    "config_sha256": "ea6a8f8ac6355a447268bd3213165e5d06911e69548d623a20347f65e0084e31",
+    "backend": {
+      "capacity": {
+        "ctx_per_slot": 4096,
+        "slots": 2
+      },
+      "info": {
+        "kind": "fake",
+        "note": "deterministic test backend, not inference"
+      },
+      "name": "fake"
+    },
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "throvex_git": {
+      "commit": null,
+      "dirty": null
+    }
+  },
+  "synthetic": true,
+  "open_loop": {
+    "valid": true,
+    "scheduling_lag_s": {
+      "n": 400,
+      "mean": 0.000775256496184248,
+      "p50": 0.0007154980104369102,
+      "p95": 0.001654991014067664,
+      "p99": 0.0023627032186474216,
+      "max": 0.0030719158238010635,
+      "p99_min_samples_met": false
+    }
+  },
+  "outcomes": {
+    "client": {
+      "200": 400
+    },
+    "server_terminal": {
+      "completed": 400
+    }
+  },
+  "window_s": 23.94650837900008,
+  "offered_rps": 17.4249767802093,
+  "completed_rps": 16.703896604432757,
+  "goodput": {
+    "slo": {
+      "ttft_s": 1.0,
+      "tpot_s": 0.05
+    },
+    "meeting_slo": 399,
+    "attainment_of_sent": 0.9975,
+    "rps": 16.662136862921678
+  },
+  "overall": {
+    "n_sent": 400,
+    "n_ok_http": 400,
+    "client_ttft_s": {
+      "n": 400,
+      "mean": 0.10883125947999815,
+      "p50": 0.05265256249998629,
+      "p95": 0.39153468704999456,
+      "p99": 0.7273745183700242,
+      "max": 1.037893822000001,
+      "p99_min_samples_met": false
+    },
+    "client_e2e_s": {
+      "n": 400,
+      "mean": 0.19322102982250072,
+      "p50": 0.10569867599997451,
+      "p95": 0.5786534981999923,
+      "p99": 1.1226198129000053,
+      "max": 1.4225240450000456,
+      "p99_min_samples_met": false
+    },
+    "server_queue_wait_s": {
+      "n": 400,
+      "mean": 0.08647086157749698,
+      "p50": 0.03098933900002976,
+      "p95": 0.3583209641500105,
+      "p99": 0.6871820056799856,
+      "max": 0.9854044270000486,
+      "p99_min_samples_met": false
+    },
+    "server_ttft_s": {
+      "n": 400,
+      "mean": 0.1052670556175005,
+      "p50": 0.048473386500006654,
+      "p95": 0.3881680479999375,
+      "p99": 0.7240784052299994,
+      "max": 1.0340093349999506,
+      "p99_min_samples_met": false
+    },
+    "server_tpot_s": {
+      "n": 400,
+      "mean": 0.0013091388811321953,
+      "p50": 0.0013006737656249875,
+      "p95": 0.001398078640418834,
+      "p99": 0.0014577830228596495,
+      "max": 0.0017034852857144805,
+      "p99_min_samples_met": false
+    },
+    "server_e2e_s": {
+      "n": 400,
+      "mean": 0.18965270209750032,
+      "p50": 0.10109296649994803,
+      "p95": 0.5754294439500373,
+      "p99": 1.1189168893500216,
+      "max": 1.419207963999952,
+      "p99_min_samples_met": false
+    },
+    "server_max_wait_s": {
+      "n": 400,
+      "mean": 0.10527185408000093,
+      "p50": 0.048473386500006654,
+      "p95": 0.3881680479999375,
+      "p99": 0.7240784052299994,
+      "max": 1.0340093349999506,
+      "p99_min_samples_met": false
+    },
+    "server_norm_latency_s": {
+      "n": 400,
+      "mean": 0.0035137079022829667,
+      "p50": 0.0025630239429827737,
+      "p95": 0.009120677172942215,
+      "p99": 0.013705966742173194,
+      "max": 0.017454376575000197,
+      "p99_min_samples_met": false
+    }
+  },
+  "by_class": {
+    "long": {
+      "n_sent": 75,
+      "n_ok_http": 75,
+      "client_ttft_s": {
+        "n": 75,
+        "mean": 0.21355988813333018,
+        "p50": 0.10415268500003094,
+        "p95": 0.7465333210999914,
+        "p99": 0.9152124113999967,
+        "max": 1.037893822000001,
+        "p99_min_samples_met": false
+      },
+      "client_e2e_s": {
+        "n": 75,
+        "mean": 0.4857486046933324,
+        "p50": 0.41320827599997756,
+        "p95": 1.134080117000019,
+        "p99": 1.3680050134200705,
+        "max": 1.4225240450000456,
+        "p99_min_samples_met": false
+      },
+      "server_queue_wait_s": {
+        "n": 75,
+        "mean": 0.15108219225333716,
+        "p50": 0.018288544000029106,
+        "p95": 0.6904196723999803,
+        "p99": 0.862034823800021,
+        "max": 0.9854044270000486,
+        "p99_min_samples_met": false
+      },
+      "server_ttft_s": {
+        "n": 75,
+        "mean": 0.20977502376000454,
+        "p50": 0.10076497299996845,
+        "p95": 0.743285546899983,
+        "p99": 0.9119059206399955,
+        "max": 1.0340093349999506,
+        "p99_min_samples_met": false
+      },
+      "server_tpot_s": {
+        "n": 75,
+        "mean": 0.0012928417023723095,
+        "p50": 0.0012938089252670692,
+        "p95": 0.0013362112710051791,
+        "p99": 0.001343571956093476,
+        "max": 0.0013454463374483069,
+        "p99_min_samples_met": false
+      },
+      "server_e2e_s": {
+        "n": 75,
+        "mean": 0.4819974465200069,
+        "p50": 0.407885814999986,
+        "p95": 1.1301524275000132,
+        "p99": 1.3645886587199747,
+        "max": 1.419207963999952,
+        "p99_min_samples_met": false
+      },
+      "server_max_wait_s": {
+        "n": 75,
+        "mean": 0.20977502376000454,
+        "p50": 0.10076497299996845,
+        "p95": 0.743285546899983,
+        "p99": 0.9119059206399955,
+        "max": 1.0340093349999506,
+        "p99_min_samples_met": false
+      },
+      "server_norm_latency_s": {
+        "n": 75,
+        "mean": 0.002387946580524289,
+        "p50": 0.0019790232252255117,
+        "p95": 0.004344824963601656,
+        "p99": 0.005233011222507569,
+        "max": 0.006795995266055163,
+        "p99_min_samples_met": false
+      }
+    },
+    "short": {
+      "n_sent": 325,
+      "n_ok_http": 325,
+      "client_ttft_s": {
+        "n": 325,
+        "mean": 0.0846631144061523,
+        "p50": 0.04796605199999249,
+        "p95": 0.29433405760005377,
+        "p99": 0.4152773125200153,
+        "max": 0.648554138999998,
+        "p99_min_samples_met": false
+      },
+      "client_e2e_s": {
+        "n": 325,
+        "mean": 0.12571466639077034,
+        "p50": 0.0867974420000337,
+        "p95": 0.3375455862000081,
+        "p99": 0.45995491388006465,
+        "max": 0.7017711160000317,
+        "p99_min_samples_met": false
+      },
+      "server_queue_wait_s": {
+        "n": 325,
+        "mean": 0.07156055449845693,
+        "p50": 0.0340536850000035,
+        "p95": 0.2814164114000505,
+        "p99": 0.39897769907995073,
+        "max": 0.634813351000048,
+        "p99_min_samples_met": false
+      },
+      "server_ttft_s": {
+        "n": 325,
+        "mean": 0.08114983219999955,
+        "p50": 0.043942891000028794,
+        "p95": 0.29098735780000884,
+        "p99": 0.41090107655997116,
+        "max": 0.6449850160000778,
+        "p99_min_samples_met": false
+      },
+      "server_tpot_s": {
+        "n": 325,
+        "mean": 0.0013128997685383226,
+        "p50": 0.001303477031250111,
+        "p95": 0.0014028074636371457,
+        "p99": 0.0014582275942844024,
+        "max": 0.0017034852857144805,
+        "p99_min_samples_met": false
+      },
+      "server_e2e_s": {
+        "n": 325,
+        "mean": 0.12218853030769108,
+        "p50": 0.08270274500000596,
+        "p95": 0.3344399237999824,
+        "p99": 0.4556727144399381,
+        "max": 0.6981750630000079,
+        "p99_min_samples_met": false
+      },
+      "server_max_wait_s": {
+        "n": 325,
+        "mean": 0.0811557380000001,
+        "p50": 0.043942891000028794,
+        "p95": 0.29098735780000884,
+        "p99": 0.41090107655997116,
+        "max": 0.6449850160000778,
+        "p99_min_samples_met": false
+      },
+      "server_norm_latency_s": {
+        "n": 325,
+        "mean": 0.003773498976534969,
+        "p50": 0.0027103696176462057,
+        "p95": 0.009992026301062891,
+        "p99": 0.013748670132487657,
+        "max": 0.017454376575000197,
+        "p99_min_samples_met": false
+      }
+    }
+  },
+  "estimator": {
+    "n": 400,
+    "kendall_tau": 0.8559748822605966,
+    "mape": 0.23781439912442554,
+    "note": "estimate vs measured service time (dispatch to terminal)"
+  },
+  "warnings": [
+    "SYNTHETIC: fake or stub backend. Timings measure orchestration, not inference.",
+    "environment: CPU governor could not be read; frequency scaling state is unknown",
+    "only 400 requests: p99 values are not reliable (need >= 1000)"
+  ]
+}

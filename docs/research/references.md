@@ -30,3 +30,24 @@ No entry has been read in full (R0). See 01-literature-review.md.
 | Mesh-LLM | GitHub release v0.76.0, 2026-09-10 | search (self-reported) |
 | llama.cpp server | llama.cpp HTTP server README (version-dependent) | search; verify at pinned commit |
 | Not yet searched | SGLang (RadixAttention), Splitwise, Andes, Llumnix, Mooncake, Vidur, GuideLLM, vLLM benchmark tooling | unread |
+
+## Added 2026-12-14
+
+| Ref | Citation | Verification |
+|---|---|---|
+| WRR | Kethisvarasuthan, Peiris. Write, Return, Reserve. arXiv:2612.02487 v1 (27 Nov 2026) | **read in full (R2)** |
+| LTR | Fu et al. arXiv:2408.15792v1 | **read in full (R2, v1 text)** |
+| slim-serve | PyPI slim-serve 0.1.0 (13 Oct 2026) README | R2-README |
+| Narwhal | PyPI narwhal-inference 0.13.0 README and changelog; 0.58.0 exists 11 Dec 2026 | R2-README |
+| Arrow | Wu et al. arXiv:2505.11916 (named on Narwhal's page) | citation only |
+| Service-induced congestion | Ao et al. arXiv:2606.15555 (cited by WRR) | citation only |
+| SLINFER | Xu et al. HPCA 2026 (cited by WRR) | citation only |
+
+## Read 2026-12-15
+
+| Ref | Citation | Verification |
+|---|---|---|
+| FastServe | Wu et al. arXiv:2305.05920 (later PDF version; NSDI 2026) | **read in full (R2)** |
+| Sarathi-Serve | Agrawal et al. OSDI 2024 (Princeton-hosted PDF) | **read in full (R2)** |
+| Throughput-optimal | Dai, Deng, Li, Peng. arXiv:2504.07347v3 (18 May 2026) | **read (R2), appendix D not read** |
+| VTC | Sheng et al. arXiv:2401.00588 (full PDF) | **read (R2), proofs skimmed** |

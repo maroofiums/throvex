@@ -83,6 +83,24 @@ class RequestSummary:
         return (self.token_times_s[-1] - self.token_times_s[0]) / (self.tokens_out - 1)
 
     @property
+    def norm_latency_s(self) -> float | None:
+        """End-to-end latency per generated token (the Orca/vLLM/FastServe comparison metric)."""
+        if self.e2e_s is None or self.tokens_out < 1:
+            return None
+        return self.e2e_s / self.tokens_out
+
+    @property
+    def max_wait_s(self) -> float | None:
+        """Longest time the client waits for a token: max(TTFT, largest inter-token gap).
+
+        This is the per-request starvation measure proposed by Fu et al. (NeurIPS 2024); for a
+        non-preemptive scheduler it is dominated by TTFT.
+        """
+        if self.ttft_s is None:
+            return None
+        return max([self.ttft_s, *self.itl_s])
+
+    @property
     def itl_s(self) -> tuple[float, ...]:
         t = self.token_times_s
         return tuple(b - a for a, b in zip(t, t[1:], strict=False))

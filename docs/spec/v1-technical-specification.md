@@ -188,3 +188,13 @@ a request can be pinned to a slot; (4) whether closing the HTTP stream aborts ge
 (5) tokenizer endpoint availability; (6) how to force a fixed output length for benchmarks;
 (7) slot save/restore support and cost (H6); (8) `/metrics` and `/slots` fields; (9) behavior when
 slots are full and the client does not use fail-on-no-slot.
+
+## 11. Known extension-point gaps surfaced by reading (not V1 work)
+
+- `SchedulingPolicy` has only `push`, `pop`, `remove`. A VTC-style fair policy (V2) needs
+  `on_dispatch(req)` and `on_complete(outcome)` (and optionally per-token accounting) to charge and
+  correct service. Add these as optional hooks with a default no-op when that policy is built.
+- The dispatcher cannot cap in-flight requests below the backend slot count. A `max_inflight`
+  setting is needed for the concurrency-cap factor in H4 (V2).
+- Prompt-cache and batch-size flags (`--cache-ram`, `-b`, `-ub`) are only passed through
+  `extra_args`; a `ConfigOptimizer` (V2) would select them from calibration.

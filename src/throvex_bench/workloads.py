@@ -168,7 +168,16 @@ def read_trace(path: str | Path) -> Trace:
     return Trace(meta, reqs)
 
 
-def synth_prompt(target_tokens: int, chars_per_token: float = 4.0) -> str:
-    """Deterministic filler text of about ``target_tokens`` tokens (approximate, model-dependent)."""
+def synth_prompt(target_tokens: int, chars_per_token: float = 4.0, seed: object = None) -> str:
+    """Filler text of about ``target_tokens`` tokens (approximate, model-dependent).
+
+    With a ``seed`` the text is unique per seed so llama.cpp's prefix cache cannot make repeat
+    requests look fast (see throvex.core.prompts). Without one it is the legacy constant filler,
+    which is only suitable for tests that do not touch a real backend.
+    """
+    if seed is not None:
+        from throvex.core.prompts import unique_prompt
+
+        return unique_prompt(target_tokens, seed, chars_per_token)
     words = max(1, round(target_tokens * chars_per_token / 6))  # "lorem " is 6 characters
     return " ".join(["lorem"] * words)

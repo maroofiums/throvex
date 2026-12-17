@@ -170,3 +170,16 @@ async def test_recommended_decode_rate_is_the_one_at_the_highest_concurrency():
     c1, c2 = by_c["1"]["per_stream_tokens_per_s"], by_c["2"]["per_stream_tokens_per_s"]
     assert c2 < 0.75 * c1  # contention is visible in the measurement
     assert r["recommended_estimator_options"]["decode_tokens_per_s"] == pytest.approx(c2, abs=0.01)
+
+
+async def test_calibration_suggests_slos_as_multiples_of_the_measured_per_token_time():
+    b = FakeBackend(
+        slots=2, ctx_per_slot=2048, prefill_s_per_token=0.0002, decode_s_per_token=0.002
+    )
+    await b.start()
+    r = await calibrate_backend(b, repeats=2, decode_tokens=24)
+    slo = r["suggested_slo"]
+    c1 = r["decode"]["by_concurrency"]["1"]["per_stream_tokens_per_s"]
+    assert slo["tpot_s_at_c1"] == pytest.approx(1.0 / c1)
+    assert slo["tpot_relaxed_s"] == pytest.approx(5 * slo["tpot_strict_s"], rel=1e-3)
+    assert slo["tpot_strict_s"] == pytest.approx(5 / c1, rel=1e-3)

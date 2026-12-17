@@ -116,6 +116,8 @@ def build_report(
             "server_ttft_s": _stats(_col(s.ttft_s for _, s in done)),
             "server_tpot_s": _stats(_col(s.tpot_s for _, s in done)),
             "server_e2e_s": _stats(_col(s.e2e_s for _, s in done)),
+            "server_max_wait_s": _stats(_col(s.max_wait_s for _, s in done)),
+            "server_norm_latency_s": _stats(_col(s.norm_latency_s for _, s in done)),
         }
 
     by_class = {

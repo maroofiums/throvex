@@ -64,3 +64,42 @@ claimed in latency, tail latency, goodput under SLO, or fairness, never in raw t
 - A candidate with a negative result is kept in the repository as a documented negative result.
 - A candidate found to duplicate prior work after R2 reading is reclassified as "reproduction"
   (still valuable if it replicates on a new regime) and described as such.
+
+## 6. Update after reading (2026-12-14)
+
+- **C1 (KV/token admission): Weak, confirmed at R2.** arXiv:2612.02487 does external worst-case
+  admission on CPU llama.cpp, and on stock llama.cpp KV memory is already fixed at start-up, so
+  the only live check is per-slot feasibility. Not claimed.
+- **C2 (estimate-based ordering, external, non-preemptive): still Moderate.** The evidence base
+  (Fu et al.) is preemptive and GPU. New CPU-specific angle: prompt length is known exactly and may
+  dominate job size on CPU (prefill 5% to 8% of time on GPU traces, but about 10.7 s for a 1.2k-token
+  prompt in slim-serve's CPU measurement), so ordering by known prefill cost may capture most of the
+  gain with no output-length estimate. Added as an H1 variant.
+- **C3 (admission under SLO from profiles): not novel.** Narwhal ships profile-based, SLO-aware
+  predictive admission. THROVEX's `deadline_unreachable` and backlog budget are engineering, not claims.
+- **C4 (concurrency selection): Moderate to strong prior.** 2612.02487 reports saturation near 10
+  sequences on 15 cores and a TTFT-versus-per-token trade-off; the interior optimum is plausible but
+  must be measured on our machine, with both SLO terms.
+- **C6 (CPU/GPU placement): Unknown, hardware-gated.** Narwhal places across prefill/decode roles
+  on GPUs, not CPU versus GPU per request.
+- **Positioning unchanged but sharper.** Distinct ground: CPU-first single-node orchestration over
+  one `llama-server`, a pluggable policy surface, open-loop traces, pre-registered paired comparisons.
+  slim-serve and Narwhal already cover the generic "queue, admit, cancel, observe" layer.
+
+## 7. Update after the second reading round (2026-12-15)
+
+- **C2 (ordering):** FastServe's fixed-priority-by-input versus MLFQ comparison confirms the H1
+  decomposition; the winner depends on the input/output ratio. Still Moderate.
+- **C3 (calibrated fairness weights): downgraded to Weak-to-Moderate.** VTC already demonstrates a
+  profiled cost function and a length-prediction variant. Left open: CPU measurement, an external
+  non-preemptive implementation, and a direct calibrated-versus-default comparison.
+- **C4 (concurrency selection): prior strengthened.** Theory (Dai et al., batch-size limit) and
+  measurement (2612.02487, Sarathi-Serve token budget) say concurrency and batch settings change
+  both stability and tail latency, on GPUs and on CPU. The open part is a measured interior optimum
+  on one CPU with both SLO terms.
+- **C5 (external preemption): still exploratory, sharper falsifier.** FastServe found recompute
+  2.7x worse than overlapped swapping; VTC Theorem 4.8 shows non-preemptive scheduling cannot beat a
+  fairness floor of `w_q*M`. Preemption pays only if state save/restore is cheap relative to the
+  remaining work.
+- **Not THROVEX's layer:** chunked prefill, stall-free batching and token budgets are engine
+  mechanisms. THROVEX measures their effect and sets `-b` / `-ub`; it does not implement them.

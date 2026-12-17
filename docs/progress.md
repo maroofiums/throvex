@@ -10,7 +10,7 @@ performance or research results: no experiment has been run.
 | # | Work package | Weight | Done |
 |---|---|---|---|
 | 1 | Stage 0 design: literature review, gaps, hypotheses, 12 ADRs, V1 spec | 8 | 8 |
-| 2 | Stage 0 gate: full reading (R2) of priority papers and competitor deep-read | 4 | 0 |
+| 2 | Stage 0 gate: full reading (R2) of priority papers and competitor deep-read | 4 | 3 |
 | 3 | Core lifecycle, SDK types, FCFS, bounded queue | 6 | 6 |
 | 4 | FakeBackend, slot-gated dispatcher, cancellation | 8 | 8 |
 | 5 | Telemetry: trace writer/reader, derived metrics, Prometheus observer | 8 | 8 |
@@ -24,9 +24,9 @@ performance or research results: no experiment has been run.
 | 12 | Benchmark harness: open-loop load generator, workloads W1 to W5, manifests, report generator | 10 | 10 |
 | 13 | Prometheus config and Grafana dashboard | 3 | 3 |
 | 14 | First real measurements (EQ2, EQ1) and V1 acceptance review | 5 | 0 |
-| | **Total** | **100** | **86** |
+| | **Total** | **100** | **89** |
 
-History: end of Stage 0 = 8%; slice 1 = 14%; slice 2 = 22%; slice 3 = 30%; slice 4 = 40%; slice 5 = 44%; slice 6 = 54%; slice 7 = 60%; slices 8 and 9 = 86%.
+History: end of Stage 0 = 8%; slice 1 = 14%; slice 2 = 22%; slice 3 = 30%; slice 4 = 40%; slice 5 = 44%; slice 6 = 54%; slice 7 = 60%; slices 8 and 9 = 86%.; reading round 1 = 88%; reading round 2 = 89%.
 
 Accounting note: package 10 was credited 9 of 14 because its acceptance includes verifying the
 adapter against a real llama.cpp build, which has not happened. Packages 11, 12 and 13 were credited in
@@ -37,6 +37,10 @@ Audit note: `src/throvex/calibrate.py` was accidentally overwritten during devel
 rebuilt from the contract pinned by `tests/unit/test_calibrate_and_deploy.py` plus the strings
 recovered from its compiled bytecode. Two mutations of the rebuilt module initially survived the
 tests (the R^2 gate and the choice of decode rate); tests were added that now fail both.
+
+Package 2 credit: 3 of 4. All eight priority readings are done: six papers read in full (appendix D of
+Dai et al. excepted), and slim-serve and Narwhal at README level only (no source code, no Narwhal
+evaluation post), which is why the package is not credited in full. See `docs/research/04-reading-notes.md`.
 
 Caveats:
 - The largest remaining risks are packages 10 and 12. They touch real llama.cpp behavior and
