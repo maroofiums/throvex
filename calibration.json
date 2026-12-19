@@ -1,0 +1,91 @@
+{
+  "schema": "throvex.calibration/0",
+  "unix_time": 1797620151.9296465,
+  "backend": {
+    "name": "llamacpp",
+    "capacity": {
+      "slots": 2,
+      "ctx_per_slot": 2048
+    },
+    "info": {
+      "kind": "llamacpp",
+      "mode": "external",
+      "binary": "",
+      "model_path": "",
+      "build_info": "b13368-7b923e60a",
+      "command": "",
+      "slots": "2",
+      "ctx_total": "4096",
+      "ctx_per_slot_assumption": "ctx_total // slots (unverified; run verify_llamacpp.py)",
+      "threads": "",
+      "cache_prompt": "True",
+      "request_overrides": "{\"ignore_eos\": true, \"temperature\": 0}",
+      "model_sha256": "not computed (set hash_model = true)",
+      "restarts": "0"
+    }
+  },
+  "prefill": {
+    "rate_tokens_per_s": 2.3256065913869626,
+    "reason": null,
+    "fit": {
+      "slope_s_per_token": 0.42999534130302436,
+      "intercept_s": -12.907737123052641,
+      "r2": 0.9789535902587368
+    },
+    "points": [
+      {
+        "prompt_tokens": 60,
+        "ttft_s": 11.499039300000277
+      },
+      {
+        "prompt_tokens": 129,
+        "ttft_s": 46.42144869999993
+      },
+      {
+        "prompt_tokens": 219,
+        "ttft_s": 99.71394820000023
+      },
+      {
+        "prompt_tokens": 400,
+        "ttft_s": 128.38999869999998
+      },
+      {
+        "prompt_tokens": 800,
+        "ttft_s": 340.8693882999996
+      }
+    ],
+    "token_source": "server usage"
+  },
+  "decode": {
+    "by_concurrency": {
+      "1": {
+        "per_stream_tokens_per_s": 3.0739534467148384,
+        "min": 3.0739534467148384,
+        "max": 3.0739534467148384,
+        "aggregate_tokens_per_s": 3.0739534467148384,
+        "samples": 1,
+        "stopped_early": 0
+      },
+      "2": {
+        "per_stream_tokens_per_s": 1.9272772881168625,
+        "min": 1.9270791368536941,
+        "max": 1.927475439380031,
+        "aggregate_tokens_per_s": 3.854554576233725,
+        "samples": 2,
+        "stopped_early": 0
+      }
+    },
+    "note": "decode rate is the per-stream rate at the highest concurrency tested (conservative for backlog estimates); per-concurrency values are kept for a concurrency-aware estimator (V2)"
+  },
+  "recommended_estimator_options": {
+    "prefill_tokens_per_s": 2.33,
+    "decode_tokens_per_s": 1.93
+  },
+  "suggested_slo": {
+    "basis": "multiples of the measured per-token time at concurrency 1 (Sarathi-Serve uses 5x for a strict and 25x for a relaxed P99 TBT SLO)",
+    "tpot_s_at_c1": 0.3253139702127594,
+    "tpot_strict_s": 1.62657,
+    "tpot_relaxed_s": 8.132849
+  },
+  "warnings": []
+}

@@ -1,0 +1,323 @@
+{
+  "schema": "throvex.report/0",
+  "label": "sjf-estimate",
+  "inputs": {
+    "client_log": {
+      "path": "C:\\Users\\maroo\\AppData\\Local\\Temp\\throvex-demo-kdv6rtii\\client-sjf-estimate.jsonl",
+      "sha256": "2967300483f4f7184ff9621ec9c07ce30f694aa7ceea0b22397d45acada476d0"
+    },
+    "server_trace": {
+      "path": "C:\\Users\\maroo\\AppData\\Local\\Temp\\throvex-demo-kdv6rtii\\runs\\demo-sjf-estimate\\trace.jsonl",
+      "sha256": "e99c9f2626edbe3a315fba5feb795e1754203e5d84f79a7f6f11042f4548bf84"
+    },
+    "manifest": {
+      "path": "C:\\Users\\maroo\\AppData\\Local\\Temp\\throvex-demo-kdv6rtii\\runs\\demo-sjf-estimate\\manifest.json",
+      "sha256": "6619a7d3e726cf535c91d035afb5b3a50fc251cfb314ff8a3a77d828956c1d34"
+    }
+  },
+  "workload": {
+    "name": "W4",
+    "sha256": "a67c882f7f40822ee04c4f0c85fe3bb0ce342b093caff6dc284ba8708d1cfe07",
+    "arrival": {
+      "rate_rps": 18.0,
+      "type": "poisson"
+    },
+    "seed": 11,
+    "n_planned": 500,
+    "time_compression": 1.0
+  },
+  "environment": {
+    "config_sha256": "97f85979355b130ece5465ff8321a4d846139e7a4762265ca7b6195d854a3d78",
+    "backend": {
+      "capacity": {
+        "ctx_per_slot": 4096,
+        "slots": 2
+      },
+      "info": {
+        "kind": "fake",
+        "note": "deterministic test backend, not inference"
+      },
+      "name": "fake"
+    },
+    "cpu": "Intel64 Family 6 Model 42 Stepping 7, GenuineIntel",
+    "throvex_git": {
+      "commit": null,
+      "dirty": null
+    }
+  },
+  "synthetic": true,
+  "open_loop": {
+    "valid": false,
+    "scheduling_lag_s": {
+      "n": 500,
+      "mean": 0.05206134892606383,
+      "p50": 0.009606528060081887,
+      "p95": 0.25114453944239,
+      "p99": 0.5047075368032837,
+      "max": 0.7450399120125937,
+      "p99_min_samples_met": false
+    }
+  },
+  "outcomes": {
+    "client": {
+      "200": 500
+    },
+    "server_terminal": {
+      "completed": 500
+    }
+  },
+  "window_s": 148.08045700000002,
+  "offered_rps": 17.238850814006188,
+  "completed_rps": 3.3765427938948074,
+  "goodput": {
+    "slo": {
+      "ttft_s": 1.0,
+      "tpot_s": 0.05
+    },
+    "meeting_slo": 201,
+    "attainment_of_sent": 0.402,
+    "rps": 1.3573702031457127
+  },
+  "overall": {
+    "n_sent": 500,
+    "n_ok_http": 500,
+    "client_ttft_s": {
+      "n": 500,
+      "mean": 28.545502383799995,
+      "p50": 10.759688249999954,
+      "p95": 103.94987522500014,
+      "p99": 120.73549483100008,
+      "max": 129.95580080000013,
+      "p99_min_samples_met": false
+    },
+    "client_e2e_s": {
+      "n": 500,
+      "mean": 29.108192429,
+      "p50": 11.146900200000005,
+      "p95": 105.23466224999999,
+      "p99": 123.7447408559998,
+      "max": 132.95657260000007,
+      "p99_min_samples_met": false
+    },
+    "server_queue_wait_s": {
+      "n": 500,
+      "mean": 28.385788111800004,
+      "p50": 10.593594499999995,
+      "p95": 103.65953478499999,
+      "p99": 120.52369360200014,
+      "max": 129.83121149999988,
+      "p99_min_samples_met": false
+    },
+    "server_ttft_s": {
+      "n": 500,
+      "mean": 28.420527895200003,
+      "p50": 10.604740799999945,
+      "p95": 103.776047005,
+      "p99": 120.56827935700004,
+      "max": 129.89803359999996,
+      "p99_min_samples_met": false
+    },
+    "server_tpot_s": {
+      "n": 500,
+      "mean": 0.009529451204074288,
+      "p50": 0.00921764275362541,
+      "p95": 0.013989309480385353,
+      "p99": 0.015054604156860307,
+      "max": 0.02460598947368453,
+      "p99_min_samples_met": false
+    },
+    "server_e2e_s": {
+      "n": 500,
+      "mean": 28.9721507566,
+      "p50": 10.989786049999907,
+      "p95": 105.05667448999985,
+      "p99": 123.64936617000001,
+      "max": 132.89522909999982,
+      "p99_min_samples_met": false
+    },
+    "server_max_wait_s": {
+      "n": 500,
+      "mean": 28.420955265800007,
+      "p50": 10.604740799999945,
+      "p95": 103.776047005,
+      "p99": 120.56827935700004,
+      "max": 129.89803359999996,
+      "p99_min_samples_met": false
+    },
+    "server_norm_latency_s": {
+      "n": 500,
+      "mean": 0.3830561628723738,
+      "p50": 0.24325078394864136,
+      "p95": 1.3311793646231849,
+      "p99": 1.5242467421726527,
+      "max": 1.553268025,
+      "p99_min_samples_met": false
+    }
+  },
+  "by_class": {
+    "long": {
+      "n_sent": 96,
+      "n_ok_http": 96,
+      "client_ttft_s": {
+        "n": 96,
+        "mean": 87.05966017499999,
+        "p50": 88.29858705000004,
+        "p95": 120.86948037500002,
+        "p99": 129.52578786000012,
+        "max": 129.95580080000013,
+        "p99_min_samples_met": false
+      },
+      "client_e2e_s": {
+        "n": 96,
+        "mean": 88.565478496875,
+        "p50": 89.58474619999993,
+        "p95": 123.80507819999985,
+        "p99": 132.19871342499994,
+        "max": 132.95657260000007,
+        "p99_min_samples_met": false
+      },
+      "server_queue_wait_s": {
+        "n": 96,
+        "mean": 86.88011238437501,
+        "p50": 88.21324159999995,
+        "p95": 120.6857200500001,
+        "p99": 129.3919896400001,
+        "max": 129.83121149999988,
+        "p99_min_samples_met": false
+      },
+      "server_ttft_s": {
+        "n": 96,
+        "mean": 86.95771780416668,
+        "p50": 88.27265745,
+        "p95": 120.73827512500003,
+        "p99": 129.42758466999993,
+        "max": 129.89803359999996,
+        "p99_min_samples_met": false
+      },
+      "server_tpot_s": {
+        "n": 96,
+        "mean": 0.007538547749379269,
+        "p50": 0.0075466278104247535,
+        "p95": 0.012625120564517023,
+        "p99": 0.013275117329253287,
+        "max": 0.013301488976377923,
+        "p99_min_samples_met": false
+      },
+      "server_e2e_s": {
+        "n": 96,
+        "mean": 88.45797771458335,
+        "p50": 89.17258894999998,
+        "p95": 123.66614385000003,
+        "p99": 132.09190948000003,
+        "max": 132.89522909999982,
+        "p99_min_samples_met": false
+      },
+      "server_max_wait_s": {
+        "n": 96,
+        "mean": 86.95771780416668,
+        "p50": 88.27265745,
+        "p95": 120.73827512500003,
+        "p99": 129.42758466999993,
+        "max": 129.89803359999996,
+        "p99_min_samples_met": false
+      },
+      "server_norm_latency_s": {
+        "n": 96,
+        "mean": 0.4698282053969804,
+        "p50": 0.432387103587136,
+        "p95": 0.766994586971131,
+        "p99": 0.886243006739866,
+        "max": 0.9982102375000004,
+        "p99_min_samples_met": false
+      }
+    },
+    "short": {
+      "n_sent": 404,
+      "n_ok_http": 404,
+      "client_ttft_s": {
+        "n": 404,
+        "mean": 14.641148057178212,
+        "p50": 1.0361444500000516,
+        "p95": 58.21358400499997,
+        "p99": 64.67328811899986,
+        "max": 68.64362389999997,
+        "p99_min_samples_met": false
+      },
+      "client_e2e_s": {
+        "n": 404,
+        "mean": 14.979728412871289,
+        "p50": 1.3848764999999048,
+        "p95": 58.726965395000015,
+        "p99": 65.15904334399997,
+        "max": 69.14263129999995,
+        "p99_min_samples_met": false
+      },
+      "server_queue_wait_s": {
+        "n": 404,
+        "mean": 14.486146700495055,
+        "p50": 0.7643328000000338,
+        "p95": 58.170570264999945,
+        "p99": 64.14168619400006,
+        "max": 68.44783279999979,
+        "p99_min_samples_met": false
+      },
+      "server_ttft_s": {
+        "n": 404,
+        "mean": 14.510700590099015,
+        "p50": 0.7815378999999893,
+        "p95": 58.187623765000176,
+        "p99": 64.16867498400003,
+        "max": 68.4793681000001,
+        "p99_min_samples_met": false
+      },
+      "server_tpot_s": {
+        "n": 404,
+        "mean": 0.010002537173506769,
+        "p50": 0.009728513069989921,
+        "p95": 0.014050575700351309,
+        "p99": 0.017646438509802482,
+        "max": 0.02460598947368453,
+        "p99_min_samples_met": false
+      },
+      "server_e2e_s": {
+        "n": 404,
+        "mean": 14.836904746782176,
+        "p50": 1.106740000000059,
+        "p95": 58.70304680499995,
+        "p99": 64.81729158599998,
+        "max": 69.08592150000004,
+        "p99_min_samples_met": false
+      },
+      "server_max_wait_s": {
+        "n": 404,
+        "mean": 14.511229514108916,
+        "p50": 0.7815378999999893,
+        "p95": 58.187623765000176,
+        "p99": 64.16867498400003,
+        "max": 68.4793681000001,
+        "p99_min_samples_met": false
+      },
+      "server_norm_latency_s": {
+        "n": 404,
+        "mean": 0.36243706365860595,
+        "p50": 0.036498113402694814,
+        "p95": 1.3612835061904744,
+        "p99": 1.5324814369008577,
+        "max": 1.553268025,
+        "p99_min_samples_met": false
+      }
+    }
+  },
+  "estimator": {
+    "n": 500,
+    "kendall_tau": 0.6987729273071858,
+    "mape": 0.8639873324312157,
+    "note": "estimate vs measured service time (dispatch to terminal)"
+  },
+  "warnings": [
+    "SYNTHETIC: fake or stub backend. Timings measure orchestration, not inference.",
+    "environment: CPU governor could not be read; frequency scaling state is unknown",
+    "load generator fell behind (p99 scheduling lag 0.505s > 0.05s): NOT a valid open-loop run",
+    "only 500 requests: p99 values are not reliable (need >= 1000)"
+  ]
+}

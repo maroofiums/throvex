@@ -10,11 +10,11 @@ default_max_tokens = 128
 [backend]
 name = "llamacpp"
 [backend.options]
-binary = "/path/to/llama-server"          # the pinned build
-model_path = "/path/to/model.gguf"
-slots = 2                                 # llama-server -np
-ctx_total = 4096                          # llama-server -c (divided across slots, to verify)
-threads = 4                               # set to your physical core count budget
+binary = "C:/llama.cpp/llama-server.exe"
+model_path = "C:/models/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+slots = 2
+ctx_total = 4096
+threads = 3                             # set to your physical core count budget
 startup_timeout_s = 300
 cache_prompt = true
 hash_model = true                         # records the model SHA-256 in the manifest (slow once)
