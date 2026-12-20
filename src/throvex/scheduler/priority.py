@@ -18,6 +18,8 @@ from throvex.sdk.types import QueuedRequest
 
 
 class PriorityPolicy(KeyedHeapPolicy):
+    """Serve the request with the lowest ``priority`` integer first (registered as ``priority``)."""
+
     name = "priority"
 
     def _key(self, req: QueuedRequest) -> float:

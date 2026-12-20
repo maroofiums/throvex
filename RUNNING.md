@@ -49,7 +49,10 @@ throvex-bench report client.jsonl out/ --run-dir runs/<run_id>
 
 The full procedure, with the hygiene rules (plugged in, performance governor, one core free), is in
 `docs/runbook-first-measurements.md`. Until step 3a is done on your build, the llama.cpp adapter's
-assumptions are unverified.
+assumptions are unverified. If C3 fails, re-run the probe alone on an idle server with
+`python scripts/verify_llamacpp.py --base-url http://127.0.0.1:8080 --slots 2 --c3-only`.
+Calibration refuses to report a prefill rate with fewer than 3 repeats, a non-monotone TTFT or an
+implausibly negative intercept; pass `--repeats 3` or more, and run on a quiet, plugged-in machine.
 
 ## 4. Measure the framework's own overhead
 

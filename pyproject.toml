@@ -1,7 +1,7 @@
 [project]
 name = "throvex"
 version = "0.0.0"
-description = "Hardware-aware LLM inference orchestration framework (Stage 0: design only)"
+description = "Extensible, trace-driven LLM inference orchestration layer (V1: fake backend + llama.cpp adapter)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -32,6 +32,11 @@ dev = [
   "types-psutil",
   "pre-commit",
 ]
+docs = [
+  "mkdocs>=1.6,<2",
+  "mkdocs-material>=9.5",
+  "mkdocstrings[python]>=0.26",
+]
 
 [project.scripts]
 throvex = "throvex.cli:app"
@@ -49,14 +54,20 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "ASYNC"]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "D"]
+ignore = ["D105", "D107", "D203", "D213"]  # __init__ and magic methods: documented on the class
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.per-file-ignores]
+"tests/*" = ["D"]
+"examples/*" = ["D"]
 "tests/stubs/*" = ["ASYNC230", "ASYNC240"]  # test stub, blocking calls are fine
 "src/throvex_bench/workloads.py" = ["E501"]  # data tables
 "src/throvex_bench/report.py" = ["E501"]  # report formatting
 "src/throvex_bench/cli.py" = ["E501"]  # help text and messages
-"scripts/*" = ["E501", "ASYNC220", "ASYNC221", "ASYNC230", "ASYNC240", "B905"]  # standalone operator script
+"scripts/*" = ["D", "E501", "ASYNC220", "ASYNC221", "ASYNC230", "ASYNC240", "B905"]  # standalone operator script
 
 [tool.mypy]
 python_version = "3.11"
@@ -67,5 +78,6 @@ files = ["src"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = ["slow: needs a real GGUF model and llama-server"]
-testpaths = ["tests"]
+testpaths = ["tests", "src"]
+addopts = "--doctest-modules --ignore=src/throvex/__main__.py"
 pythonpath = ["src", "."]

@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use THROVEX, please cite it as below."
+title: "THROVEX: trace-driven orchestration for a CPU llama.cpp server"
+type: software
+authors:
+  - family-names: Maroof
+    given-names: Muhammad
+repository-code: "https://github.com/maroofiums/throvex"
+version: "0.0.0"

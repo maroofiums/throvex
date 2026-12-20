@@ -52,6 +52,18 @@ class SlowClientError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Timeouts:
+    """Time limits applied to every request.
+
+    Attributes:
+        queue_s: Longest a request may wait in the queue before ``TIMED_OUT``
+            (reason ``queue_timeout``). ``None`` means no limit.
+        execution_s: Longest a request may run after dispatch (reason ``execution_timeout``).
+            ``None`` means no limit.
+
+    Raises:
+        ValueError: If a limit is set and is not greater than zero.
+    """
+
     queue_s: float | None = None
     execution_s: float | None = None
 
@@ -62,7 +74,16 @@ class Timeouts:
 
 
 class Ticket:
-    """Handle a caller holds for one submitted request."""
+    """Handle a caller holds for one submitted request.
+
+    Returned by :meth:`Dispatcher.submit`. Read tokens with :meth:`stream`, wait for the final
+    outcome with :meth:`wait`, and inspect lifecycle data through ``record``.
+
+    Attributes:
+        record: The request's :class:`~throvex.core.request.RequestRecord` (state, reason,
+            timestamps, token times).
+        cancel_reason: Why the request was aborted, if it was.
+    """
 
     def __init__(self, record: RequestRecord) -> None:
         self.record = record
@@ -76,13 +97,21 @@ class Ticket:
 
     @property
     def request_id(self) -> str:
+        """Id of the request this ticket belongs to."""
         return self.record.request.request_id
 
     async def wait(self) -> RequestState:
+        """Wait until the request is terminal and return its final state."""
         await self._done.wait()
         return self.record.state
 
     async def stream(self) -> AsyncIterator[TokenEvent]:
+        """Yield the request's tokens as they arrive; ends when the request is terminal.
+
+        Yields:
+            One :class:`~throvex.sdk.types.TokenEvent` per generated token. A rejected, cancelled
+            or timed-out request simply yields fewer (or no) events; check ``record.state``.
+        """
         while True:
             item = await self._events.get()
             if item is None:
@@ -102,6 +131,43 @@ class Ticket:
 
 
 class Dispatcher:
+    """Owns the queue and gives each request a backend slot only when one is free.
+
+    This is the heart of THROVEX (ADR 0005). It must be used from a single running asyncio
+    event loop.
+
+    Args:
+        queue: Bounded queue holding the scheduling policy.
+        backend: The inference backend. Its ``capacity().slots`` sets the slot count.
+        clock: Monotonic clock in seconds. Inject a fake clock in tests.
+        observer: Receives every lifecycle transition (trace writer, metrics).
+        estimator: Optional cost estimator. Failures are logged and ignored.
+        admission: Optional admission policy (use ``CompositeAdmission`` to combine several).
+        timeouts: Queue and execution time limits.
+        stream_buffer: Maximum tokens buffered for a slow consumer before its request is
+            cancelled with reason ``slow_client``. 0 means unbounded.
+
+    Raises:
+        ValueError: If ``stream_buffer`` is negative.
+
+    Example:
+        >>> import asyncio
+        >>> from throvex.backends import FakeBackend
+        >>> from throvex.core.request import Request
+        >>> from throvex.dispatch import Dispatcher
+        >>> from throvex.queue import BoundedQueue
+        >>> from throvex.scheduler import FcfsPolicy
+        >>> async def main():
+        ...     backend = FakeBackend(slots=1)
+        ...     await backend.start()
+        ...     d = Dispatcher(BoundedQueue(FcfsPolicy(), 8), backend)
+        ...     ticket = d.submit(Request("r1", prompt_tokens=4, max_tokens=3))
+        ...     tokens = [e.text async for e in ticket.stream()]
+        ...     return tokens, (await ticket.wait()).value
+        >>> asyncio.run(main())
+        (['t0', 't1', 't2'], 'completed')
+    """
+
     def __init__(
         self,
         queue: BoundedQueue,
@@ -130,10 +196,12 @@ class Dispatcher:
 
     @property
     def gate(self) -> SlotGate:
+        """The slot gate (read ``in_flight``, ``free`` and ``peak`` from it)."""
         return self._gate
 
     @property
     def queue(self) -> BoundedQueue:
+        """The bounded queue holding waiting requests."""
         return self._queue
 
     # ---- submit -------------------------------------------------------------------------
@@ -166,6 +234,21 @@ class Dispatcher:
         )
 
     def submit(self, request: Request) -> Ticket:
+        """Run a request through estimation, admission and queuing, then dispatch if possible.
+
+        The pipeline is: estimate, admission (which may reject or clamp ``max_tokens``), queue
+        offer, and finally dispatch when a slot is free. A rejected request is returned as a
+        ticket that is already terminal; check ``ticket.record.state``.
+
+        Args:
+            request: The request to submit.
+
+        Returns:
+            A :class:`Ticket` for streaming and waiting.
+
+        Raises:
+            ValueError: If a request with the same ``request_id`` is still active.
+        """
         if request.request_id in self._tickets:
             raise ValueError(f"request_id already active: {request.request_id}")
         record = RequestRecord(request, self._clock, self._observer)
@@ -238,6 +321,7 @@ class Dispatcher:
         task.cancel()
 
     async def shutdown(self) -> None:
+        """Cancel every active request (reason ``shutdown``) and wait for them to finish."""
         for request_id in list(self._tickets):
             self.cancel(request_id, "shutdown")
         tasks = list(self._tasks.values())

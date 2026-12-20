@@ -3,7 +3,7 @@
 Legend: **Proposed** (designed only), **Experimental** (code exists, not validated), **Implemented** (code plus tests plus evidence).
 Owner: **THROVEX**, **Backend** (delegated), **Shared** (THROVEX configures a backend mechanism).
 
-Last updated: Stage 1, slices 8 and 9. Implemented rows are unit-tested only; **no benchmark or end-to-end evidence exists yet, and no inference path exists.**
+Last updated: 2026-12-19. Implemented rows are unit-tested. The llama.cpp adapter has had its first real-engine checks (8 of 11 pass on one build, one small model, one Windows machine; C3 slot pinning failed or is unresolved) and one calibration whose rates are unrepresentative. **No scheduling-performance result exists: H1 to H6 are unmeasured.**
 
 | Feature | Class | Status | Owner | Evidence |
 |---|---|---|---|---|
@@ -22,15 +22,15 @@ Last updated: Stage 1, slices 8 and 9. Implemented rows are unit-tested only; **
 | Policies: priority, sjf-estimate (docs/policies/) | V1 | Implemented | THROVEX | unit + property tests, dispatcher ordering tests, mutation-checked; benefit NOT yet measured (H1) |
 | Extension registry (built-ins + entry-point plugins, shadowing and protocol checks) | V1 | Implemented | THROVEX | unit tests |
 | Slot-gated dispatch (invariant I2), event-driven | V1 | Implemented (FakeBackend only) | THROVEX | unit + randomized simulation, mutation-checked |
-| llama.cpp adapter: supervision, restart with backoff, HTTP/SSE streaming, safe retry before first byte | V1 | Implemented, **UNVERIFIED against real llama.cpp** | THROVEX | stub-server tests (not evidence about llama.cpp); verification script written, not yet run on a real build |
-| scripts/verify_llamacpp.py (9 behaviors plus token calibration) | V1 | Implemented (logic checked against the stub only) | THROVEX | needs a real binary and model |
+| llama.cpp adapter: supervision, restart with backoff, HTTP/SSE streaming, safe retry before first byte | V1 | Implemented; **partly verified** on build b13368 (8 PASS, 1 FAIL, 2 INFO; external mode only) | THROVEX | stub-server tests plus `bench/results/llamacpp-real-2026-12-18/`; the supervised launch/restart path is still unverified on a real server; C3 (slot pinning) unresolved |
+| scripts/verify_llamacpp.py (11 checks C0 to C10; C3 probe with idle baseline, `--c3-only`, hardware snapshot) | V1 | Implemented; run once on a real build (2026-12-18) | THROVEX | real artifact archived; C3 re-run on an idle server still needed; probe logic unit-tested with a mocked server |
 | FakeBackend (testing only, never inference performance) | V1 | Implemented | THROVEX | unit tests |
 | InferenceBackend protocol | V1 | Implemented | THROVEX | unit tests, mypy strict |
-| CPU/RAM hardware discovery (facts only) and benchmark-reliability warnings | V1 | Implemented | THROVEX | unit tests; regression test for a bug found in a real run |
+| CPU/RAM hardware discovery (facts only), background-load sampling, and benchmark-reliability warnings | V1 | Implemented | THROVEX | unit tests; regression test for a bug found in a real run |
 | Run manifest (config hash, hardware, backend facts, git state) | V1 | Implemented | THROVEX | unit + end-to-end tests |
 | TOML config with strict validation, composition root, CLI (serve, validate-config, hardware) | V1 | Implemented (FakeBackend only) | THROVEX | unit, live-server and real subprocess smoke run (docs/spec/config.md) |
 | Heuristic estimator (configured rates; empirical quantiles after history) | V1 | Implemented | THROVEX | unit tests; accuracy against real inference NOT yet measured (EQ3) |
-| `throvex calibrate` (prefill/decode rates, refuses weak fits) | V1 | Implemented (fake backend only) | THROVEX | unit tests; real-rate numbers not measured |
+| `throvex calibrate` (prefill/decode rates; refuses weak fits: R^2, >= 3 repeats, monotone TTFT, non-negative intercept; warns on reversed prefill/decode) | V1 | Implemented; run once on a real server (rates unrepresentative, do not use) | THROVEX | unit tests incl. `test_calibration_gate.py`; no valid real-rate numbers yet |
 | Event trace writer and reader (JSONL, schema throvex.trace/0) | V1 | Implemented | THROVEX | unit + randomized tests, mutation-checked, docs/spec/trace-schema.md |
 | Derived latency metrics (queue wait, TTFT, TPOT, ITL, E2E, percentiles) | V1 | Implemented | THROVEX | hand-computed tests |
 | Prometheus metrics observer (registry only, no HTTP endpoint yet) | V1 | Implemented | THROVEX | consistency tests against trace |
@@ -57,3 +57,7 @@ Last updated: Stage 1, slices 8 and 9. Implemented rows are unit-tested only; **
 | Normalized latency metric (e2e / output tokens) | V1 | Implemented | THROVEX | unit test |
 | `calibrate` suggests SLOs as 5x / 25x of per-token time at concurrency 1 | V1 | Implemented | THROVEX | unit test (fake backend) |
 | One-command synthetic demo (`scripts/demo.py`) and overhead experiment (`scripts/measure_overhead.py`) | V1 | Implemented | THROVEX | run end to end on 2026-12-16; raw overhead artifacts in `bench/results/` |
+| Real-engine artifacts archived with checksums (`bench/results/llamacpp-real-2026-12-18/`) | V1 | Implemented | THROVEX | verification JSON, calibration JSON, README with caveats, SHA256SUMS |
+| Resolve C3 and repeat C7 at realistic KV sizes | V1 | Proposed | Shared | none; blocks H6 |
+| Valid calibration on a quiet, documented machine; compare with llama.cpp's own benchmark tool | V1 | Proposed | THROVEX | none |
+| Documentation site (tutorials, how-to, reference, explanation) | V1 | Implemented | THROVEX | `mkdocs build --strict` passes; every public API has a Google-style docstring (`ruff` rule set D); examples in `examples/` run in the test suite |

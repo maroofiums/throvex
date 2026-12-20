@@ -7,7 +7,11 @@ deliberate: a fabricated rate would silently corrupt every cost estimate.
 
 Method:
 - Prefill: time-to-first-token for max_tokens=1 requests of several prompt lengths, fitted as
-  TTFT = a + P / rate. A rate is reported only if the fit is positive and R^2 >= 0.8 [T].
+  TTFT = a + P / rate. A rate is reported only if ALL of the following hold [T]:
+  slope > 0 and R^2 >= 0.8; at least ``min_repeats`` (3) repeats per prompt length; the median
+  TTFT is non-decreasing in prompt length (monotone); and the intercept is not implausibly
+  negative (a negative time to process zero tokens is physically impossible; the first real
+  calibration on 2026-12-18 produced -12.9 s with R^2 = 0.979, which R^2 alone accepted).
   TTFT includes the first decode step, which lands in the intercept, not the slope.
 - Decode: per-stream tokens/s = 1 / mean(TPOT) at each concurrency level up to the slot count.
 - Token counts: exact if the backend exposes server usage (take_usage), else approximate.
@@ -29,6 +33,9 @@ from throvex.sdk.protocols import InferenceBackend
 from throvex.sdk.types import BackendRequest, ChatMessage
 
 MIN_R2 = 0.8  # [T] provisional goodness-of-fit gate for reporting a prefill rate
+MIN_REPEATS = 3  # [T] repeats per prompt length required before a prefill rate is reported
+INTERCEPT_TOL_FRAC = 0.10  # [T] allowed negative intercept, fraction of smallest median TTFT
+INTERCEPT_TOL_ABS_S = 0.05  # [T] ... or this many seconds, whichever is larger
 _CANDIDATE_PROMPTS = (32, 128, 256, 512, 1024)
 
 
@@ -60,7 +67,24 @@ async def calibrate_backend(
     *,
     repeats: int = 3,
     decode_tokens: int = 48,
+    min_repeats: int = MIN_REPEATS,
 ) -> dict[str, Any]:
+    """Measure prefill and decode rates of a started backend.
+
+    Args:
+        backend: A started backend.
+        repeats: Repeats per prompt length.
+        decode_tokens: Tokens generated per decode measurement.
+        min_repeats: Repeats required before a prefill rate is reported.
+
+    Returns:
+        A JSON-serializable dictionary with the prefill fit and its gate verdict
+        (``prefill.gate``), per-concurrency decode rates, ``warnings`` and
+        ``recommended_estimator_options`` (empty when no reliable rate was measured).
+
+    Raises:
+        ValueError: If the context per slot is too small for two prompt lengths.
+    """
     cap = backend.capacity()
     lengths = [n for n in _CANDIDATE_PROMPTS if n + decode_tokens < cap.ctx_per_slot]
     if len(lengths) < 2:
@@ -93,10 +117,23 @@ async def calibrate_backend(
     try:
         slope, intercept, r2 = linear_fit([float(x) for x in xs], ys)
         fit = {"slope_s_per_token": slope, "intercept_s": intercept, "r2": r2}
-        if slope > 0 and r2 >= MIN_R2:
-            rate = 1.0 / slope
-        else:
+        tol = max(INTERCEPT_TOL_FRAC * min(ys), INTERCEPT_TOL_ABS_S)
+        if not (slope > 0 and r2 >= MIN_R2):
             reason = f"no reliable prefill rate (slope {slope:.3g} s/token, R^2 {r2:.2f})"
+        elif repeats < min_repeats:
+            reason = (
+                f"prefill rate withheld: {repeats} repeat(s) per prompt length, "
+                f"at least {min_repeats} required"
+            )
+        elif any(b < a for a, b in zip(ys, ys[1:], strict=False)):
+            reason = "prefill rate withheld: median TTFT is not monotone in prompt length"
+        elif intercept < -tol:
+            reason = (
+                f"prefill rate withheld: intercept {intercept:.3g} s is implausibly negative "
+                f"(tolerance -{tol:.3g} s); the data are not linear in prompt length"
+            )
+        else:
+            rate = 1.0 / slope
     except ValueError as exc:
         reason = f"prefill fit failed: {exc}"
     if reason:
@@ -154,6 +191,12 @@ async def calibrate_backend(
     suggested_slo = None
     if "1" in by_c:
         tpot1 = 1.0 / by_c["1"]["per_stream_tokens_per_s"]
+        if rate is not None and (1.0 / rate) > tpot1:
+            warnings.append(
+                "prefill costs more per token than single-stream decode (the usual relation is "
+                "reversed): the measurement environment was probably disturbed; do not trust "
+                "these rates"
+            )
         suggested_slo = {
             "basis": "multiples of the measured per-token time at concurrency 1 (Sarathi-Serve "
             "uses 5x for a strict and 25x for a relaxed P99 TBT SLO)",
@@ -175,6 +218,12 @@ async def calibrate_backend(
             "fit": fit,
             "points": points,
             "token_source": "server usage" if exact and points else "approximate",
+            "gate": {
+                "min_r2": MIN_R2,
+                "min_repeats": min_repeats,
+                "repeats": repeats,
+                "monotone_median_ttft": all(b >= a for a, b in zip(ys, ys[1:], strict=False)),
+            },
         },
         "decode": {
             "by_concurrency": by_c,

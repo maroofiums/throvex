@@ -16,6 +16,16 @@ DEFAULT_BUCKETS = (0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 
 
 
 class MetricsObserver:
+    """Prometheus counters, gauges and histograms updated from lifecycle transitions.
+
+    Args:
+        registry: Prometheus registry to use. A private one is created when omitted.
+        buckets: Histogram bucket bounds in seconds.
+
+    Attributes:
+        registry: The registry holding every metric (serve it on ``/metrics``).
+    """
+
     def __init__(
         self,
         registry: CollectorRegistry | None = None,
@@ -63,6 +73,7 @@ class MetricsObserver:
         )
 
     def on_transition(self, record: RequestRecord, new_state: RequestState, t: float) -> None:
+        """Update gauges and, on terminal states, counters and latency histograms."""
         prev = record.history[-2][0] if len(record.history) >= 2 else None
         if new_state is RequestState.QUEUED:
             self.queue_depth.inc()

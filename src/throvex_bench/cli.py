@@ -1,4 +1,4 @@
-"""throvex-bench command line: make-trace, run, report, capacity, compare."""
+"""throvex-bench command line: make-trace, run, report, compare."""
 
 from __future__ import annotations
 

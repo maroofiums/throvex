@@ -47,6 +47,24 @@ def build_report(
     label: str = "",
     synthetic: bool = False,
 ) -> dict[str, Any]:
+    """Build a report from stored files only (client log, server trace, manifest).
+
+    The report carries its own warnings: a ``SYNTHETIC`` banner for fake or stub backends,
+    environment warnings from the manifest, a dirty git tree, a truncated trace, and whether the
+    load generator kept up (a valid open-loop run).
+
+    Args:
+        client_log: Client log written by ``throvex-bench run``.
+        server_trace: Server ``trace.jsonl``. Without it only client-side numbers are reported.
+        manifest: Server ``manifest.json``.
+        slo_ttft_s: Time-to-first-token objective in seconds for attainment figures.
+        slo_tpot_s: Time-per-output-token objective in seconds.
+        label: Free-text label placed in the report.
+        synthetic: Force the SYNTHETIC banner.
+
+    Returns:
+        A JSON-serializable report dictionary.
+    """
     cpath = Path(client_log)
     header, recs = read_client_log(cpath)
     warnings: list[str] = []
@@ -196,6 +214,8 @@ def build_report(
 
 
 def render_markdown(rep: dict[str, Any]) -> str:
+    """Render a report dictionary from :func:`build_report` as Markdown."""
+
     def row(name: str, s: dict[str, Any] | None) -> str:
         if not s:
             return f"| {name} | - | - | - | - |"

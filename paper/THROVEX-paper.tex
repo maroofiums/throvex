@@ -1,0 +1,775 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,tabularx,array,enumitem,xcolor,graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.16}
+\usepackage[authoryear,round]{natbib}
+\usepackage[font=small,labelfont=bf,labelsep=period]{caption}
+\usepackage{listings}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{tvblue}{HTML}{257DE0}
+\definecolor{tvorange}{HTML}{F47230}
+\definecolor{tvink}{HTML}{191919}
+\definecolor{tvgray}{HTML}{666666}
+\definecolor{tvlight}{HTML}{E6E6E6}
+
+\setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\renewcommand{\arraystretch}{1.15}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\tbm}{\textbf{[to be measured]}}
+
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,frame=single,
+  rulecolor=\color{tvlight},columns=fullflexible,keepspaces=true}
+
+\title{\textbf{THROVEX: An Extensible, Trace-Driven Orchestration Layer\\ for CPU-First LLM Serving}\\[4pt]
+\large Engineering the infrastructure behind intelligent AI systems}
+\author{Muhammad Maroof\\ Independent Researcher, Karachi, Pakistan\\ \texttt{maroofiums@gmail.com}}
+\date{Preprint, version 2.0 --- 20 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+\fbox{\parbox{0.92\textwidth}{\small\textbf{Status of this manuscript.}
+The framework (V1) is implemented and runs end to end. Its llama.cpp adapter has now been
+checked against a real \code{llama-server} build (b13368-7b923e60a, Qwen2.5-0.5B-Instruct Q4\_K\_M, two slots):
+eight of eleven checks pass, one fails, two are informational. The calibration command was also run once through the adapter on the same machine; its rates are implausibly low, so it is treated as a plumbing check only.
+\textbf{No scheduling policy has yet been evaluated on real inference}, so the hypotheses H1--H6 of
+Section~\ref{sec:hyp} remain untested, and this paper reports no inference-performance result and makes no such claim.
+Everything not measured is marked \tbm.}}
+\end{center}
+
+\begin{abstract}
+\noindent
+LLM inference engines such as llama.cpp batch requests internally, but admission, request ordering, overload handling
+and measurement are usually left to ad hoc glue code. Published work on request scheduling mostly targets GPU engines,
+is integrated into the engine, and relies on preemption. We present THROVEX, an orchestration layer that sits
+\emph{outside} the engine and drives a single \code{llama-server} process on CPU-class hardware. THROVEX owns the
+request queue and dispatches to the engine only when a slot is free, so that pluggable scheduling, admission and
+estimation components decide what runs next. It records a per-request event trace from which every reported metric is
+recomputed, and it ships an open-loop, trace-replay benchmark harness for paired policy comparison.
+We report (i) verification evidence for the implementation: 318 automated tests, randomized simulations, live-server tests,
+and manual mutation testing that exposed six initially undetected faults; (ii) a check of the adapter's assumptions against a
+real llama.cpp build, where eight of eleven checks pass, slot pinning via \code{id\_slot} is not confirmed, and requests beyond the
+slot count waited 29 to 39\,s inside the engine's own queue, the behaviour slot-gated dispatch is designed to avoid;
+(iii) a first calibration on that machine, whose rates are so low that we treat that environment as unrepresentative until it is re-measured (prefill 2.3 tokens/s, decode 3.1 tokens/s for one stream
+and 1.9 tokens/s per stream for two); (iv) a zero-latency-backend measurement showing that THROVEX adds 0.47 to 0.98\,ms of
+server CPU time per request and 21 to 27\,$\mu$s per streamed token over a bare ASGI server; and (v) six falsifiable,
+pre-registered hypotheses with disproof criteria. We do not claim algorithmic novelty: the contribution is an extensible,
+reproducible experimental platform and an honest account of what has and has not been verified.
+\end{abstract}
+
+%------------------------------------------------------------------
+\section{Introduction}
+\label{sec:intro}
+
+What happens when 10{,}000 people ask an AI the same question? Orders arrive together and compete for finite compute and memory;
+they differ in prompt length, output length, priority and response-time expectation; and someone has to decide which order
+goes to the kitchen next. The restaurant kitchen is only an analogy: the engine is the kitchen, and this paper is about who plays the front of house and how we would know whether they do it well. This is an illustrative scenario, not a THROVEX benchmark, but it names the problem: building a model is one challenge,
+serving it efficiently to concurrent users is another. Memory use, latency, throughput and hardware utilization all appear
+across the inference lifecycle (tokenization, prefill, KV-cache retention, autoregressive decode, streaming output).
+
+CPU inference is where many people first run language models, and llama.cpp-style engines serve it well: quantized weights,
+partial GPU offload, parallel slots, and continuous batching. What surrounds the engine is usually minimal. When more
+requests arrive than the engine has slots, the server queues them first-come-first-served; there is no cost-aware ordering, no
+deadline handling, no fairness across clients, and little observability. Research on these questions exists, but it
+concentrates on GPU serving systems that control the engine itself and can preempt running requests
+\citep{orca,vllm,sarathi,fastserve}.
+
+THROVEX targets the layer those systems do not: an external, non-preemptive orchestrator in front of one CPU-class engine.
+Two properties make this setting different. First, the orchestrator can only decide which waiting request receives the next
+free slot; once a request holds a slot, the only tools are to let it finish or to cancel it. Second, on CPU the prompt length is
+known exactly and prefill can dominate a request's cost, unlike the GPU traces where prefill was reported as 5\% to 8\% of
+generation time \citep{ltr}. Whether this holds on a given machine is an empirical question, and Section~\ref{sec:calib} shows why it must be measured rather than assumed. THROVEX is \emph{not a replacement} for vLLM, SGLang, TensorRT-LLM or llama.cpp; it is proposed above
+them as a workload-aware control layer.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item A modular orchestration design with explicit invariants and six extension points (scheduling policy, admission policy,
+workload estimator, backend, resource manager, configuration optimizer) selected by name, with third-party plugins loaded
+through Python entry points.
+\item A per-request event trace as the single source of truth for metrics, with a strict reader that makes a violated
+invariant visible in the data.
+\item A benchmark methodology and harness: seeded arrival traces replayed open-loop, paired comparison on identical traffic,
+prefix-cache-safe prompts, relative SLOs, and a pre-registration protocol.
+\item Verification evidence, including the faults found and how, and a check of the adapter against a real llama.cpp build.
+\item A measurement of the framework's own overhead, a first calibration on real hardware, and a pre-registered plan for the
+inference-level evaluation.
+\end{enumerate}
+
+\paragraph{Non-claims.}
+We do not claim that any scheduling policy is new, that any policy improves latency on real inference, or that our results transfer to
+other hardware. Several capabilities that look like contributions already exist in other projects (Section~\ref{sec:related}).
+All statements about potential benefit are hypotheses, not proven outcomes.
+
+%------------------------------------------------------------------
+\section{Background and Related Work}
+\label{sec:related}
+
+\paragraph{Where THROVEX sits.}
+Existing systems solve important execution layers: vLLM contributes PagedAttention and continuous batching \citep{vllm};
+SGLang contributes RadixAttention and KV-cache reuse \citep{sglang}; TensorRT-LLM provides optimized NVIDIA GPU
+inference \citep{trtllm}; llama.cpp provides lightweight quantized CPU/GPU serving \citep{llamacpp}. THROVEX proposes a layer above them:
+request admission, workload analysis, scheduling policy, backend routing, observability and extensible orchestration.
+In V1 the only backend is llama.cpp.
+
+\paragraph{Latency terms.}
+Time to first token (TTFT) runs from request arrival to the first output token, and therefore includes queue wait, prefill and the first decode step. Time per output token (TPOT) and inter-token latency (ITL) describe the gaps between later tokens; end-to-end (E2E) latency is the total.
+Prefill is typically limited by compute and decode by memory bandwidth. Because queue wait is part of TTFT, an orchestrator that reorders the queue can change TTFT without touching the engine.
+
+\paragraph{Engine-level scheduling.}
+Orca introduced iteration-level scheduling and selective batching \citep{orca}. vLLM added paged KV-cache management \citep{vllm}.
+Sarathi-Serve showed that prefill-prioritizing batching causes multi-second generation stalls for running requests, and proposed chunked
+prefills with stall-free batching governed by a token budget; it defines capacity as the maximum rate meeting latency targets while the
+median scheduling delay stays below 2\,s, and sets tail inter-token-latency SLOs at $5\times$ and $25\times$ of an uninterfered decode
+iteration \citep{sarathi}. DistServe optimizes per-GPU goodput by disaggregating prefill and decode \citep{distserve}. These mechanisms live
+inside the engine; THROVEX delegates them and only measures their effect.
+
+\paragraph{Ordering under unknown output length.}
+FastServe preempts at token granularity with a skip-join multi-level feedback queue, using the known input length to choose the initial
+queue; its fixed-priority-by-input strawman wins when the first iteration dominates and loses when decode dominates \citep{fastserve}.
+\citet{ltr} rank requests by predicted output length with a learned ranker and report that rank correlation (Kendall's $\tau$) tracks latency, while
+noting that equal $\tau$ can hide a $1.8\times$ latency difference. Their scheduler is preemptive and runs inside vLLM on GPUs.
+Whether estimate-based ordering transfers to an external, non-preemptive scheduler on CPU is, to our knowledge, untested.
+
+\paragraph{Fairness and theory.}
+The Virtual Token Counter (VTC) gives per-client fairness with a bound of $2\max(w_p L_{\text{input}}, w_q M)$ on the service difference between
+backlogged clients, and shows that any work-conserving non-preemptive scheduler can be forced to a difference of at least $w_q M$ \citep{vtc}.
+Its appendix includes a profiled, non-linear cost function and a length-prediction variant. \citet{dai} prove that work-conserving
+policies are throughput-optimal in an engine-level batching model, and that with a batch-size limit the stability region changes so that
+always filling the batch can fail. That model is for GPU engines; applying it to an external slot queue is an analogy, and we make no
+stability claim.
+
+\paragraph{CPU llama.cpp serving.}
+\citet{kp} patch llama.cpp to commit KV pages on first write and add an external proxy that admits requests by worst-case KV memory;
+they report that on 15 cores throughput saturates near 10 concurrent sequences, that raising concurrency trades first-token latency for
+per-token latency, and, in a pilot, that FIFO admission raised median time to first token from 1.3\,s to 6.8\,s when long documents were mixed in.
+On stock llama.cpp the whole KV buffer is allocated at start-up, so memory-based admission adds little beyond a per-slot feasibility check,
+which THROVEX has. Two practical projects overlap THROVEX's infrastructure layer: slim-serve \citep{slimserve} (a single-maintainer server over
+llama-cpp-python with a bounded queue, deadlines, cancellation and metrics) and Narwhal \citep{narwhal} (a GPU-oriented disaggregated router
+with profile-based, SLO-aware admission). We read only their published READMEs and changelogs, not their source code, and neither is peer
+reviewed. The generic queue-admit-cancel-observe layer is therefore not a contribution. THROVEX's distinct ground is CPU-first orchestration of
+one \code{llama-server}, a plugin surface for policies and estimators, and controlled, pre-registered experiments.
+
+%------------------------------------------------------------------
+\section{Design}
+\label{sec:design}
+
+\subsection{Responsibilities}
+THROVEX does not reimplement what the engine does well. The engine owns kernels, quantization, tokenization, sampling, KV memory,
+in-engine batching and prefix reuse. THROVEX owns the gateway, admission, cost estimation, queueing and ordering, slot-gated dispatch,
+timeouts, cancellation orchestration, backend lifecycle, hardware discovery, telemetry and benchmarking. A benchmark that improves after an engine
+upgrade with no THROVEX change must be attributed to the engine. V1 schedules at \emph{request} level, not GPU token level.
+
+\subsection{Architecture}
+V1 is a modular monolith in one Python process; the engine runs as a supervised child process reached over HTTP and server-sent events
+(Figure~\ref{fig:arch}). Applications talk to THROVEX; THROVEX talks to llama.cpp; llama.cpp executes the GGUF model.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=tvink,rounded corners=2pt,text width=3.0cm,minimum height=1.1cm,align=center,font=\footnotesize,fill=white},
+  ext/.style={draw=tvgray,rounded corners=2pt,minimum width=2.3cm,minimum height=1.0cm,align=center,font=\footnotesize,fill=tvlight},
+  arr/.style={-{Stealth[length=5pt]},thick,tvink},
+  tdash/.style={-{Stealth[length=5pt]},thick,tvgray,dashed}]
+  \node[box] (gw) at (0,0) {API gateway\\[-2pt]{\scriptsize OpenAI-style API, SSE}};
+  \node[box] (ad) at (4.0,0) {Admission control\\[-2pt]{\scriptsize feasibility, backlog}};
+  \node[box] (qu) at (8.0,0) {Bounded queue\\[-2pt]{\scriptsize + request registry}};
+  \node[box] (sc) at (8.0,-2.0) {Scheduler\\[-2pt]{\scriptsize fcfs, priority, sjf}};
+  \node[box] (di) at (4.0,-2.0) {Dispatcher\\[-2pt]{\scriptsize slot-gated, timeouts}};
+  \node[box] (ba) at (0,-2.0) {Backend adapter\\[-2pt]{\scriptsize supervises llama-server}};
+  \begin{scope}[on background layer]
+    \node[draw=tvblue,thick,rounded corners=4pt,fill=tvblue!6,inner sep=7pt,fit=(gw)(ad)(qu)(sc)(di)(ba),
+          label={[font=\footnotesize\bfseries,text=tvblue]above left:THROVEX control layer}] (frame) {};
+  \end{scope}
+  \node[ext] (app) at (-4.1,0) {Applications\\[-2pt]{\scriptsize clients, services}};
+  \node[ext] (eng) at (0,-4.3) {llama-server\\[-2pt]{\scriptsize GGUF, KV cache, slots}};
+  \node[ext] (tel) at (6.0,-4.3) {Telemetry\\[-2pt]{\scriptsize JSONL event trace, metrics}};
+  \draw[arr] (app) -- (gw);
+  \draw[arr] (gw) -- (ad);
+  \draw[arr] (ad) -- (qu);
+  \draw[arr] (qu) -- (sc);
+  \draw[arr] (sc) -- (di);
+  \draw[arr] (di) -- (ba);
+  \draw[arr] (ba) -- (eng);
+  \draw[tdash] (frame.south -| tel) -- (tel);
+\end{tikzpicture}
+\caption{THROVEX runtime (V1). Solid arrows show the request path; the dashed arrow shows telemetry emitted by every module. Streamed tokens return along the reverse path. Configuration and the run manifest (not drawn) feed all modules.}
+\label{fig:arch}
+\end{figure}
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l X@{}}
+\toprule
+Module & Responsibility\\
+\midrule
+\code{api} & OpenAI-compatible chat completions (subset), SSE, validation, health, readiness, metrics\\
+\code{admission} & feasibility check, backlog budget, composition\\
+\code{estimator} & cost estimates with uncertainty\\
+\code{queue}, \code{scheduler} & bounded queue; fcfs, priority, sjf-estimate policies\\
+\code{dispatch} & slot accounting, dispatcher, timeouts, cancellation\\
+\code{backends} & fake backend (tests), llama.cpp adapter\\
+\code{hardware} & CPU and RAM discovery, calibration inputs\\
+\code{telemetry} & event trace, derived metrics, Prometheus observer\\
+\code{sdk}, \code{registry} & extension protocols; name-based registries with entry-point plugins\\
+\bottomrule
+\end{tabularx}
+\caption{Module map.}
+\end{table}
+
+\subsection{Request lifecycle and invariants}
+A request moves \code{RECEIVED}, then \code{REJECTED} or \code{QUEUED}; \code{QUEUED} to \code{DISPATCHED}; \code{DISPATCHED} to \code{STREAMING} or
+\code{COMPLETED}; \code{STREAMING} to \code{COMPLETED}; and any non-terminal state to \code{CANCELLED}, \code{TIMED\_OUT} or \code{FAILED}
+(Figure~\ref{fig:life}). Illegal transitions raise an error. Three invariants hold throughout:
+\textbf{I1}, every received request reaches exactly one terminal state;
+\textbf{I2}, the number of in-flight requests never exceeds the backend's slot capacity;
+\textbf{I3}, queue length never exceeds its bound.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw=tvink,rounded corners=2pt,minimum width=2.15cm,minimum height=0.8cm,align=center,font=\scriptsize\ttfamily,fill=white},
+  term/.style={draw=tvgray,rounded corners=2pt,minimum height=0.8cm,align=center,font=\scriptsize\ttfamily,fill=tvlight},
+  arr/.style={-{Stealth[length=5pt]},thick,tvink}]
+  \node[st] (r) at (0,0) {RECEIVED};
+  \node[st] (q) at (3.1,0) {QUEUED};
+  \node[st] (d) at (6.2,0) {DISPATCHED};
+  \node[st] (s) at (9.3,0) {STREAMING};
+  \node[st] (c) at (12.4,0) {COMPLETED};
+  \node[term,minimum width=2.15cm] (rej) at (0,-1.7) {REJECTED};
+  \node[term,minimum width=8.2cm] (oth) at (7.8,-1.7) {CANCELLED \quad TIMED\_OUT \quad FAILED};
+  \draw[arr] (r) -- (q);
+  \draw[arr] (q) -- (d);
+  \draw[arr] (d) -- (s);
+  \draw[arr] (s) -- (c);
+  \draw[arr] (d.north) -- ++(0,0.55) -| (c.north);
+  \draw[arr] (r) -- (rej);
+  \draw[arr,tvgray,dashed] (q.south) -- (q.south |- oth.north);
+  \draw[arr,tvgray,dashed] (d.south) -- (d.south |- oth.north);
+  \draw[arr,tvgray,dashed] (s.south) -- (s.south |- oth.north);
+\end{tikzpicture}
+\caption{Request lifecycle (implemented states). The dashed arrows indicate that any non-terminal state may end in cancellation, timeout or failure. The conceptual stages shown in the project presentation (validated, scheduled, running) are folded into these states; see Appendix~\ref{app:map}.}
+\label{fig:life}
+\end{figure}
+
+\subsection{Slot-gated dispatch}
+\label{sec:gate}
+\code{llama-server} accepts more concurrent requests than it has slots and queues the rest internally, in an order THROVEX does not control, which would hide
+ordering decisions from any external scheduler. Section~\ref{sec:real} confirms this on a real build: with four requests and two slots, the third and fourth waited 29 to 39\,s for their first chunk.
+THROVEX therefore dispatches a request only when the backend reports a free slot, so the engine's own queue stays empty and the scheduling policy decides the order.
+Dispatch is event-driven (on submit and when a slot is freed), not polled. Terminal bookkeeping runs in a task done-callback rather than in the task body, so a request
+cancelled before its first scheduling step still releases its slot. Slot accounting counts in-flight requests against capacity (I2); it does not depend on which physical slot a
+request lands in.
+
+\subsection{Extension points}
+Each extension point is a typing protocol in a versioned SDK. Implementations are chosen by name in the configuration; third parties register them through Python entry points.
+A plugin may not shadow a built-in name, two plugins may not claim one name, the created object must satisfy the protocol, and its declared name must equal its registered name,
+because traces record that name. Scheduling policies are pure over an immutable snapshot and hold no references to live backend objects, so the same policy can run against a fake backend,
+a real backend, or a replayed trace.
+
+\subsection{Cost model, estimation and admission}
+\label{sec:est}
+The project presentation states cost-aware scheduling as $C_i=\alpha P_i+\beta O_i$ for prompt tokens $P_i$ and output tokens $O_i$, ``illustrative until coefficients and outcomes are measured''.
+The V1 heuristic estimator is the same form with the coefficients taken from calibration:
+\begin{equation}
+C = \frac{P}{\rho_{\text{prefill}}} + \frac{N}{\rho_{\text{decode}}},\qquad \alpha = 1/\rho_{\text{prefill}},\quad \beta = 1/\rho_{\text{decode}},
+\end{equation}
+where $N$ is the (estimated) number of output tokens. An estimate is a point value with lower and upper bounds, a worst-case KV token count and a basis string; it is never presented as an exact prediction.
+Without history, $N$ is set to the request's \code{max\_tokens} and the point estimate is labelled a conservative upper bound. After at least 20 completed requests in a \code{max\_tokens} bucket,
+it uses the empirical 10th, 50th and 90th percentiles of observed output lengths, capped at \code{max\_tokens}; these are empirical quantiles, not guarantees.
+
+Admission policies are separate: a feasibility check (prompt plus \code{max\_tokens} must fit one slot's context; reject or clamp), a backlog budget, and a deadline check that rejects only when even an optimistic scenario
+(lower-bound estimates, backlog spread over all slots) misses the deadline, so that estimator error does not cause avoidable rejections. Rejection reasons come from a fixed set, which keeps them safe as metric labels.
+Queue timeouts, execution timeouts and a per-request deadline measured from receipt are enforced by the dispatcher; the earliest to expire names the reason.
+
+\subsection{Scheduling policies}
+V1 implements three policies: \emph{fcfs} (arrival order), \emph{priority} (explicit importance), and \emph{sjf-estimate}, the cost-aware policy that orders by estimated cost.
+The presentation also lists \emph{ageing} to reduce starvation. Ageing is specified but \textbf{not} part of the V1 implementation reported here; H1 adds it only if starvation appears in the measurements.
+The priority header is client-controlled (Section~\ref{sec:threats}).
+
+\subsection{Telemetry}
+The source of truth is an append-only JSON-lines trace with one line per lifecycle event (received, queued, dispatched, first token, terminal) and, optionally, every token's arrival time.
+Durations come from a monotonic clock; wall-clock time is recorded once. A strict reader rejects an unknown schema, malformed lines before the last, times that go backwards, and more than one
+terminal event for a request, so a violation of I1 shows up in the data. All reported metrics are recomputed from stored traces: queue wait, time to first token (TTFT), time per output token (TPOT),
+inter-token latency (ITL), end-to-end latency, normalized latency (end-to-end divided by output tokens), and max wait (the larger of TTFT and the largest inter-token gap).
+Prometheus metrics are derived from the same transitions, and tests assert that the counters equal the counts derived from the trace. Prompt and completion text is never written to traces, metrics or manifests.
+
+\subsection{Hardware discovery, calibration and the run manifest}
+Hardware discovery records facts (CPU model, cores, selected instruction-set flags, RAM, scaling governor, battery state) and warns when a non-performance governor or battery operation would make
+benchmark numbers unreliable. It does not predict performance. The calibration command measures prefill and decode rates on the actual backend: TTFT for single-token requests of several prompt lengths is fitted as
+$a + P/\rho$, and a rate is reported only if the slope is positive and $R^2\ge 0.8$; otherwise it is withheld with a stated reason. Decode rate is measured per stream at each concurrency up to the slot count, and the value at the
+highest concurrency (the lowest) is recommended for the estimator. It also suggests SLOs as $5\times$ and $25\times$ of the per-token time at concurrency 1. Every run writes a manifest with the effective configuration and its hash,
+hardware, backend facts and git state, into a fresh run directory that is never reused.
+
+\subsection{Gateway and backend adapter}
+The gateway implements an OpenAI-compatible chat completions subset. Parameters THROVEX does not apply (for example \code{temperature}) are rejected rather than silently ignored. Overload maps to 429 with \code{Retry-After},
+timeouts to 504, backend failure to 502 without leaking exception text, and headers for streaming responses are sent only once the first token or a terminal outcome is known, so a queue timeout produces a real 504.
+A client disconnect cancels the request and frees its slot, for streaming and non-streaming requests alike, and an optional bounded stream buffer cancels slow consumers. The llama.cpp adapter launches and supervises
+\code{llama-server}, parses the stream, restarts it after a crash, and retries a request only if the transport failed before response headers arrived. It refuses \code{--kv-unified}, which removes the fixed per-slot context that the feasibility
+check assumes. The adapter's assumptions about llama.cpp were first tested only against a stub; Section~\ref{sec:real} reports the check against a real build.
+
+%------------------------------------------------------------------
+\section{Implementation and Status}
+\label{sec:impl}
+The implementation is about 4{,}500 lines of Python (including the benchmark package) with about 3{,}500 lines of tests and 900 lines of scripts, targeting Python 3.11 and later
+(FastAPI, uvicorn, httpx, pydantic, prometheus-client, psutil, typer). Twelve architecture decision records document the main choices and their alternatives (Appendix~\ref{app:adr}).
+The code-derived counts are those of the 18 December 2026 draft and will be re-stated against the tagged release.
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}L{4.2cm} L{3.0cm} X@{}}
+\toprule
+Component & Status & Evidence\\
+\midrule
+Lifecycle state machine, bounded queue, fcfs, priority, sjf-estimate & implemented & unit and property tests, randomized simulation\\
+Slot-gated dispatcher, cancellation, timeouts & implemented & randomized simulation with real timers; live stub; first real-engine check (Sec.~\ref{sec:real})\\
+Admission policies, heuristic estimator & implemented & unit tests; estimator accuracy on real inference \tbm\\
+Event trace, derived metrics, Prometheus observer & implemented & hand-computed and consistency tests\\
+Gateway, disconnect handling, slow-client protection & implemented & in-process and live-server tests\\
+Config, manifest, hardware discovery, CLI & implemented & unit tests and a real subprocess run (Linux)\\
+llama.cpp adapter & implemented; 8 of 11 assumption checks pass on a real build & stub tests (crash, restart, mid-stream death); real-build verification and one calibration in external mode (Sections~\ref{sec:real}, \ref{sec:calib})\\
+Calibration, benchmark harness & implemented; calibration run once on a real build & tests; Section~\ref{sec:calib}\\
+Grafana dashboard & implemented & a test checks that its metric names exist; never opened in Grafana\\
+\bottomrule
+\end{tabularx}
+\caption{Implementation status.}
+\end{table}
+
+\emph{Planned, not part of the V1 code described here:} a combined priority-and-cost policy with ageing; fairness policies such as VTC; a Streamlit dashboard and a SQLite store for benchmark history (V1 uses the JSON-lines trace and a Grafana dashboard instead); additional backend adapters; and any work below the request level (Section~\ref{sec:conc}).
+
+%------------------------------------------------------------------
+\section{Verification}
+\label{sec:verif}
+
+\subsection{Test suite and mutation checking}
+The 318 tests include unit tests, property-based tests (Hypothesis) of the queue and priority policy against reference models, and randomized simulations that check I1 to I3 and first-come-first-served order under random cancellations
+(25 seeds of 150 requests) and with admission, estimation and real timers (12 seeds of 60 requests). Live-server tests run a real uvicorn process to check incremental streaming and disconnect cancellation, and a stub of
+\code{llama-server} run as a real subprocess exercises startup failure, crash and restart, death mid-stream, and slot gating, which kept the stub's own queue empty.
+
+For each module we manually introduced plausible faults (an off-by-one, a removed release, a reversed comparison) and re-ran the suite. Most mutants were killed immediately. Six survived at first and each led to a new test:
+ignoring queue time when computing a deadline; ignoring arrival time in the policy tie-break; a configuration hash that did not depend on key order; removing the $R^2$ gate that withholds a prefill rate; taking the
+recommended decode rate at concurrency 1 instead of the highest concurrency; and a load generator that dropped its prompt seed. The procedure was manual; no automated mutation tool was used, and we do not report a mutation score.
+
+\subsection{Faults found by running the system}
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}L{4.6cm} L{3.4cm} X@{}}
+\toprule
+Fault & How found & Effect if shipped\\
+\midrule
+CPU model parsed as a number on x86 (a numeric field precedes the name in \code{/proc/cpuinfo}) & a real subprocess run & wrong hardware identity in every manifest\\
+Request arriving just after a backend crash hit a dead connection instead of waiting for the restart & adapter test against the stub & failures during restarts\\
+Startup error message missing the log tail & adapter test (race) & undiagnosable startup failures\\
+Identical prompts per size in calibration and load generation & reading a competing project's README & llama.cpp's prompt cache would make repeat requests look instant and inflate measured prefill rates\\
+Overwritten module during development & test suite pointing at a missing function & rebuilt from tests and bytecode strings, then re-verified\\
+\bottomrule
+\end{tabularx}
+\caption{Faults not caught by the unit tests.}
+\end{table}
+
+\subsection{Verification against a real llama.cpp build}
+\label{sec:real}
+The adapter and the feasibility check make assumptions about llama.cpp. The verification script (Appendix~\ref{app:repro}) tests eleven of them against a real build. It was run on 18 December 2026 (10:14 UTC) against
+\code{llama-server} build \code{b13368-7b923e60a}, model Qwen2.5-0.5B-Instruct Q4\_K\_M \citep{qwen}, launched as \code{-np 2 -c 4096 -t 3} on a Windows machine (script run under Python 3.14.10). The artifact does not record the CPU model.
+Eight checks passed, one failed, two are informational and drive configuration (Table~\ref{tab:verif}).
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l L{4.4cm} l X@{}}
+\toprule
+ID & Assumption & Result & Evidence\\
+\midrule
+C0 & \code{/health} is 503 while loading, then 200 & PASS & status sequence 503, 200\\
+C1 & two requests progress concurrently on separate slots & PASS & token streams overlapped for 37.1\,s\\
+C2 & per-slot context equals ctx\,/\,slots & PASS & \code{/props} and \code{/slots} both report 2048 $=4096/2$\\
+C3 & \code{id\_slot} pins a request to a slot & \textbf{FAIL} & requested slot 1; busy slots during generation: 0 and 1\\
+C4 & closing the stream aborts generation & PASS & slots idle 0.85\,s after close\\
+C5 & \code{POST /tokenize} returns token ids & PASS & status 200, 5 tokens\\
+C6 & \code{ignore\_eos} + \code{max\_tokens} forces exact length & PASS & 24 completion tokens, 24 content chunks (one chunk per token)\\
+C7 & slot save and restore work & PASS & save 0.029\,s, restore 0.071\,s (tiny context)\\
+C8 & \code{llamacpp:*} metrics and \code{/slots} fields exist & PASS & metrics and slot keys present\\
+C9 & extra requests beyond the slot count queue in the server & INFO & 4 requests, 2 slots, all HTTP 200; time to first chunk 4.0, 5.8, 29.1, 39.3\,s\\
+C10 & prompt tokens vs characters & INFO & $\text{tokens}\approx 30.2+\text{chars}/6.00$\\
+\bottomrule
+\end{tabularx}
+\caption{Real-build verification: 8 PASS, 1 FAIL, 0 inconclusive, 2 INFO.}
+\label{tab:verif}
+\end{table}
+
+\paragraph{What the passes support.}
+C2 confirms the fixed per-slot context that the feasibility check relies on (each of the two slots has 2048 tokens of a 4096-token total). C0, C4, C5, C6 and C8 confirm the behaviours the adapter, the readiness probe, the disconnect handling,
+the calibration (fixed output length) and the metric names depend on; C6 also shows that, for this build and prompt, one streamed chunk equals one token, which supports the token-counting caveat in Section~\ref{sec:threats} for this case only.
+C7 shows that slot save and restore are available and fast for a tiny context; it says nothing about realistic KV sizes (H6).
+
+\paragraph{C9 confirms the reason for slot gating.}
+With four requests and two slots, all four succeeded, but the sorted time to first chunk was 4.0, 5.8, 29.1 and 39.3\,s (Figure~\ref{fig:c9}). The step after the first two is the engine holding the extra requests in its own queue. Without slot-gated dispatch,
+that queue, not the THROVEX scheduler, would decide their order.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth,height=5.4cm,ybar,bar width=20pt,
+  symbolic x coords={1,2,3,4},xtick=data,ymin=0,ymax=46,
+  xlabel={request (sorted by time to first chunk)},ylabel={time to first chunk (s)},
+  tick label style={font=\footnotesize},label style={font=\footnotesize},
+  ymajorgrids,grid style={tvlight},axis line style={tvgray},
+  nodes near coords,nodes near coords style={font=\footnotesize,text=tvink},
+  every node near coord/.append style={/pgf/number format/fixed,/pgf/number format/fixed zerofill,/pgf/number format/precision=1}]
+\addplot[fill=tvblue,draw=none] coordinates {(1,4.02) (2,5.80) (3,29.11) (4,39.31)};
+\end{axis}
+\end{tikzpicture}
+\caption{C9: four simultaneous requests against two slots. Requests 3 and 4 waited in the engine's own queue.}
+\label{fig:c9}
+\end{figure}
+
+\paragraph{C3 failed, and we do not yet know why.}
+The check requested slot 1 and then observed slots 0 and 1 both busy while generating. Two readings fit this single run: the build does not honour \code{id\_slot} on this endpoint, or a request from an earlier check still occupied slot 0.
+The run does not distinguish them. A repeat with the other slot held idle is the next diagnostic step. The consequences are bounded: V1 dispatch counts in-flight requests rather than naming slots (Section~\ref{sec:gate}), so I2 and the
+scheduling comparisons do not depend on pinning, but H6 (external preemption by save and restore) does, because a restore must target a known slot. Until C3 is resolved, H6 is not testable.
+
+\paragraph{C10 and token counting.}
+For single user messages with this model and chat template, prompt tokens were approximately $30.2+\text{chars}/6.00$ for the script's synthetic prompts. The suggested configuration is \code{chars\_per\_token = 6.00},
+\code{per\_message\_overhead = 30}. The 4-characters-per-token rule used by the approximate counter differs from this, and the ratio depends on the text, so the estimator should use server-reported usage where available (the calibration did, token source ``server usage'') and the fitted values only for this model, template and prompt family. The 30-token overhead is consistent with the chat template inserting a default system message, and the 6.0 ratio reflects the synthetic probe text, so it should not be generalized to natural prompts, for which this paper elsewhere assumes about four characters per token.
+
+\paragraph{Still unverified.}
+The supervised launch and restart path against a real \code{llama-server} (verification and calibration ran against an already-running server); save and restore at realistic KV sizes; other platforms, builds and flags (the help output of this build lists options such as \code{--kv-unified-per-slot} and \code{--cache-idle-slots} whose interaction with slot gating we have not tested); and the accuracy of the approximate token counter on natural text.
+
+%------------------------------------------------------------------
+\section{Evaluation Methodology}
+\label{sec:method}
+
+\paragraph{Workloads and traffic.}
+Five versioned workloads: W1 short prompts and short outputs, W2 long prompts and short outputs, W3 short prompts and long outputs, W4 a heavy-tailed mix (80\% short, 20\% long with log-normal output length), and W5 the W4 mix under bursty on-off arrivals.
+These correspond to the short, long, mixed and burst workloads of the project's evidence plan, evaluated at concurrency 1, 2, 4 and 8 where the slot count allows. A trace fixes every request's size, class, client and arrival time from a seed, and embeds the workload definition and its hash,
+so two policies can be replayed on identical traffic. Arrivals are Poisson, uniform or on-off.
+
+\paragraph{Open-loop load.}
+Requests are launched at scheduled times whether or not earlier ones finished, so slowness appears as latency rather than as reduced offered load. Each record stores the scheduling lag; a run whose 99th-percentile lag exceeds 50\,ms [provisional] is reported as not a valid open-loop
+measurement. Closed-loop load is used only to find capacity.
+
+\paragraph{Prefix-cache-safe prompts.}
+llama.cpp reuses the KV cache for a prompt prefix it has already processed. Every request therefore carries a seed-derived unique prefix, so repeat requests cannot skip prefill. Prefix-cache experiments will use an explicit shared-prefix parameter.
+
+\paragraph{Metrics.}
+TTFT, TPOT, queue wait, inter-token latency, end-to-end latency, normalized latency and max wait, each with p50, p95 and p99 over completed requests, with every other outcome (rejected, cancelled, timed out, failed) counted separately so failures cannot hide inside a percentile.
+p99 is flagged unreliable below 1{,}000 requests. Throughput, queue time, fairness and starvation (via max wait and the service difference of H5) complete the set. Goodput is the rate of requests meeting both a TTFT and a TPOT SLO. SLOs are set relative to the machine ($5\times$ strict, $25\times$ relaxed of the per-token time at concurrency 1).
+Capacity is the highest offered rate at which the 99th-percentile inter-token latency meets its SLO and the median queue wait stays below 2\,s [provisional].
+
+\paragraph{Controls and statistics.}
+Model, hardware, quantization, backend, prompt dataset and generation settings are held constant. At least five repeats per cell; medians with bootstrap confidence intervals; paired comparison over the same planned requests; comparisons within one session;
+one core left free for THROVEX and the load generator; plugged-in power and a performance governor, with warnings recorded in the manifest. Generated text is never compared across policies, because batch composition changes greedy output.
+
+\paragraph{Pre-registration.}
+Hypotheses, workload definitions, policy configurations, metric definitions and decision thresholds are committed and tagged before a confirmatory run. Thresholds are provisional until an exploratory phase has fixed them.
+Amendments made before any experiment are logged (two rounds so far, 14 and 15 December 2026). Negative results are published with the same detail as positive ones.
+
+%------------------------------------------------------------------
+\section{Pre-registered Hypotheses and Exploratory Questions}
+\label{sec:hyp}
+The hypotheses below are fixed before any inference-level experiment exists. Effect-size thresholds, marked [T], are provisional and will be frozen after an exploratory phase and before each confirmatory run. A hypothesis that fails is reported as failed.
+\emph{All entries are \tbm.}
+
+\begin{table}[t]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+ID & Hypothesis (abridged) & Disproved if\\
+\midrule
+H1 & On CPU llama.cpp at 0.7 to 0.95 of measured capacity on W4, ordering by estimated cost reduces the 95th-percentile queue wait of short requests relative to FCFS, without raising the long-request 99th-percentile latency beyond a bound. Four orderings are compared: FCFS, prompt-length only, \code{max\_tokens} only, and the combined estimator; ageing is added if starvation appears.
+& The bootstrap interval of the p95 queue-wait difference includes zero or is below [T], or the long-request penalty exceeds its bound.\\
+H1-pred & Prompt-length-only ordering does best on W2 (prefill-heavy) and no better than output-aware ordering on W3 (decode-heavy); the combined estimator is competitive on both, following FastServe's finding that the winner depends on the input/output ratio. & Either prediction fails; it is then reported as failed.\\
+H2 & The H1 benefit persists when estimates carry controlled error, down to a break-even Kendall $\tau$. At least two error shapes are injected (a uniform rank shuffle, and a shuffle of only the shortest or only the longest 70\%), because equal $\tau$ can hide very different latency. & The benefit vanishes at a $\tau$ the real estimator already exceeds, or never appears even with oracle costs.\\
+H3 & Under worst-case admission, cost-aware ordering reduces the delay of short requests queued behind long ones. & The FIFO delay does not appear on our setup (the hypothesis is then dropped, not rescued), or there is no reduction beyond [T], or failures increase.\\
+H4 & Goodput, with both a TTFT and a TPOT SLO, has an interior maximum over slot count, a concurrency cap below the slot count, and the batch-size flags (\code{-b}, \code{-ub}) on a given CPU. & Goodput is flat or monotone in these factors within the confidence interval across tested rates.\\
+H5 & Fairness. H5a: VTC reproduces its published effect on CPU (service difference compared with the bound $2\max(w_pL_{\text{input}},w_qM)$). H5b: weights calibrated by our calibration command give a smaller service difference than default weights. H5c: VTC charged with the THROVEX estimate at dispatch and corrected at completion. & No difference beyond the interval (default weights suffice), or the observed difference exceeds the theoretical bound.\\
+H6 & External preemption through llama.cpp slot save and restore reduces short-request TTFT when save plus restore time is small relative to the remaining work, compared with cancel-and-recompute. \emph{Blocked until C3 (slot pinning) is resolved; C7 shows only that save and restore work for a tiny context.} & Overhead exceeds the benefit at all tested KV sizes, or the mechanism is unreliable on the pinned commit.\\
+H7 & Per-request CPU/GPU placement on one node (deferred: requires CUDA hardware). & Goodput does not exceed the best single backend.\\
+\bottomrule
+\end{tabularx}
+\caption{Pre-registered hypotheses.}
+\end{table}
+
+\paragraph{Exploratory questions.}
+EQ1: capacity as a function of slots, threads, batch size and context per slot. EQ2: what THROVEX adds relative to calling \code{llama-server} directly (Section~\ref{sec:overhead} reports the first part).
+EQ3: rank quality (Kendall $\tau$) and error of the heuristic estimator against measured service time. EQ4: prefill and decode rates as a function of prompt length and concurrency (Section~\ref{sec:calib} gives a first, noisy sample).
+EQ5: generation stalls, the largest inter-token gap of running slots when a long prompt arrives, as a function of prompt length and batch flags. EQ6: measured saturation rate against the rate implied by calibrated per-token costs, reported as a ratio with no threshold.
+
+\subsection{Status after the real-engine checks, and amendment log}
+\label{sec:amend}
+The checks of Section~\ref{sec:real} and the calibration of Section~\ref{sec:calib} add prerequisites but change no hypothesis, disproof criterion or threshold.
+\begin{itemize}
+\item H6 requires that a saved context can be restored into a chosen slot. C3 did not confirm slot pinning on build b13368, and C7 exercised save and restore only on a tiny context. H6 is blocked until C3 is resolved and C7 is repeated at realistic KV sizes.
+\item H4 and EQ1 vary slot count and a concurrency cap below it. The current configuration has two slots, which leaves almost no room for a cap; a configuration with at least four slots and enough cores is a prerequisite.
+\item H1 to H3 need a machine whose per-token costs are plausible for the model; Section~\ref{sec:calib} explains why the first calibration does not yet qualify.
+\end{itemize}
+Amendments before any inference-level experiment: round 1 (14 December 2026), round 2 (15 December 2026), and round 3 (19 December 2026, this revision: the prerequisites above; to be committed and tagged together with this revision).
+
+%------------------------------------------------------------------
+\section{Preliminary Results}
+\label{sec:results}
+Sections~\ref{sec:overhead} and~\ref{sec:sanity} use a synthetic backend that performs no inference. Section~\ref{sec:calib} uses a real engine but only to calibrate, not to compare policies.
+
+\subsection{Orchestration overhead}
+\label{sec:overhead}
+\paragraph{Setup.}
+Four servers stream identical OpenAI-style chunks with zero inference delay: a bare minimal ASGI application (the floor), THROVEX with FCFS, no admission or estimator and tracing off (\emph{minimal}), THROVEX with tracing on (\emph{trace}), and THROVEX with the sjf-estimate policy,
+heuristic estimator, feasibility and backlog admission, and tracing on (\emph{full}). Each run replayed 600 Poisson arrivals at 60 requests/s (open loop, after 150 warm-up requests) with 1 or 16 streamed tokens per request. Five repeats, with the four setups interleaved inside each repeat.
+The primary metric is server CPU time per request, taken from the server process's CPU-time counters, which remains meaningful when the load generator shares the CPU. Environment: a container with one vCPU (Intel Xeon at 2.1\,GHz, 3.9\,GiB RAM, Python 3.12.3),
+the server and load generator sharing it, scaling governor not readable.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}l c c c@{}}
+\toprule
+Setup & \shortstack{CPU ms/request,\\1 token (min--max)} & \shortstack{CPU ms/request,\\16 tokens (min--max)} & \shortstack{CPU $\mu$s per\\streamed token}\\
+\midrule
+bare & 0.867 (0.850--0.917) & 1.017 (0.917--1.033) & 10.0\\
+THROVEX minimal & 1.333 (1.317--1.433) & 1.800 (1.767--1.867) & 31.1\\
+THROVEX trace & 1.417 (1.333--1.483) & 1.900 (1.817--2.017) & 32.2\\
+THROVEX full & 1.450 (1.400--1.600) & 2.000 (1.900--2.133) & 36.7\\
+\bottomrule
+\end{tabular}
+\caption{Server CPU time on a zero-latency backend. Values are medians over five repeats; the per-token figure is the slope between the 1-token and 16-token cells.}
+\label{tab:overhead}
+\end{table}
+
+Relative to bare, THROVEX adds 0.47 to 0.58\,ms per request at 1 token, 0.78 to 0.98\,ms at 16 tokens, and 21 to 27\,$\mu$s per streamed token. Client-side latency at this low load moved correspondingly: median TTFT 2.74\,ms (bare) against 3.44 to 3.52\,ms (THROVEX) at 1 token,
+and median end-to-end latency 3.67\,ms against 4.74 to 5.05\,ms at 16 tokens; 99th-percentile end-to-end latency at 16 tokens was 9.0\,ms against 14.4 to 16.7\,ms. All requests completed in every run, and the 99th-percentile scheduling lag of the load generator never exceeded 4.9\,ms,
+well below the 50\,ms validity limit.
+
+\paragraph{Reading the numbers.}
+Most of the added cost is the gateway, queue and dispatch path. Synchronous trace writing adds about 0.08 to 0.10\,ms per request, and the estimator plus admission plus sjf-estimate adds a further 0.03 to 0.10\,ms. Against any decode step of 10\,ms or longer, 27\,$\mu$s per token is under 0.3\%.
+By arithmetic on the measured CPU time (not a measured throughput), 1.45 to 2.0\,ms per request implies that roughly 500 to 700 requests per second of control-plane work would saturate one core. The synchronous trace write did not meet the 10\% threshold in our decision record that would justify moving to a native or asynchronous implementation.
+
+\paragraph{Caveats.}
+One shared vCPU, an unreadable governor, a zero-latency backend, localhost networking, and five repeats of 600 requests. The ranges are minimum and maximum, not confidence intervals. These numbers bound the orchestration cost in this environment only.
+The other half of EQ2, THROVEX against a direct \code{llama-server}, is not measured.
+
+\subsection{Instrument sanity check}
+\label{sec:sanity}
+To check that the harness can detect a known effect, one W4 trace (400 requests at 18 requests/s, 2 slots) was replayed against FCFS and sjf-estimate. The fake backend slept 0.1\,ms per prompt token and 1\,ms per output token, and the estimator was configured with exactly those rates, so the setting is deliberately oracle-like.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Class (requests) & Metric & FCFS & sjf-estimate\\
+\midrule
+short (325) & queue wait p50 / p95 (ms) & 134.0 / 509.3 & 34.1 / 281.4\\
+short (325) & client TTFT p95 (ms) & 522.5 & 294.3\\
+long (75) & queue wait p50 / p95 (ms) & 31.0 / 424.7 & 18.3 / 690.4\\
+long (75) & client TTFT p95 (ms) & 478.8 & 746.5\\
+\bottomrule
+\end{tabular}
+\caption{Synthetic W4 replay (SYNTHETIC).}
+\end{table}
+
+The paired bootstrap difference in p95 client TTFT (FCFS minus sjf-estimate) was 228.2\,ms with a 95\% interval of 156.7 to 277.6\,ms for short requests, and $-267.8$\,ms with an interval of $-416.6$ to 27.7\,ms for long requests, which includes zero.
+The pipeline therefore recovers the textbook trade-off: shortest-first ordering helps short requests and costs long ones. This is \emph{not} evidence for H1. The service times are the configured ones, the estimator is an oracle, the slots do not contend for a CPU, and the run is 400 requests.
+The generated reports carry a SYNTHETIC banner.
+
+\subsection{First calibration on a real build}
+\label{sec:calib}
+The calibration command was run on 18 December 2026 (18:55 UTC), about 8.7 hours after the verification run, through the llama.cpp adapter in external mode against an already-running \code{llama-server} (build \code{b13368-7b923e60a}, two slots, the same model and machine).
+Prompt caching was on, requests carried the overrides \code{ignore\_eos} and \code{temperature = 0}, and token counts came from the server's reported usage. It requests one output token for prompts of several lengths, fits TTFT against prompt tokens, then measures decode per stream at concurrency 1 and 2.
+The artifact records the per-slot context only as an assumption (total context divided by slots, marked unverified), because calibration does not read the verification output; C2 verified it separately. In external mode the artifact has no model path, binary path or model hash, and its warnings list is empty.
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}rccc@{}}
+\toprule
+Prompt tokens & TTFT (s) & TTFT / token (s) & slope from previous point (s/token)\\
+\midrule
+60 & 11.50 & 0.192 & n/a\\
+129 & 46.42 & 0.360 & 0.506\\
+219 & 99.71 & 0.455 & 0.592\\
+400 & 128.39 & 0.321 & 0.158\\
+800 & 340.87 & 0.426 & 0.531\\
+\bottomrule
+\end{tabular}
+\caption{Prefill calibration points. The fit gives slope 0.430\,s/token, intercept $-12.9$\,s, $R^2=0.979$, hence a prefill rate of 2.33 tokens/s.}
+\label{tab:calib}
+\end{table}
+
+\begin{table}[t]
+\centering\small
+\begin{tabular}{@{}rccc@{}}
+\toprule
+Streams & per stream (tokens/s) & aggregate (tokens/s) & samples\\
+\midrule
+1 & 3.07 & 3.07 & 1\\
+2 & 1.93 & 3.85 & 2\\
+\bottomrule
+\end{tabular}
+\caption{Decode rate by concurrency (the two per-stream samples at concurrency 2 were 1.927 and 1.927 tokens/s).}
+\label{tab:decode}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[name=p1,width=0.49\textwidth,height=6cm,
+  xlabel={prompt tokens},ylabel={TTFT (s)},xmin=0,xmax=850,ymin=-20,ymax=360,
+  tick label style={font=\footnotesize},label style={font=\footnotesize},
+  legend style={font=\scriptsize,at={(0.03,0.97)},anchor=north west,draw=none,fill=none},
+  ymajorgrids,xmajorgrids,grid style={tvlight},axis line style={tvgray},title={\footnotesize (a) prefill}]
+\addplot[only marks,mark=*,mark size=2.4pt,tvblue] coordinates {(60,11.50) (129,46.42) (219,99.71) (400,128.39) (800,340.87)};
+\addlegendentry{measured}
+\addplot[dashed,thick,tvink,domain=0:830] {0.42999534*x-12.907737};
+\addlegendentry{fit, $R^2=0.979$}
+\end{axis}
+\begin{axis}[at={(p1.east)},xshift=1.3cm,anchor=west,width=0.49\textwidth,height=6cm,
+  xlabel={concurrent streams},ylabel={decode (tokens/s)},xmin=0.7,xmax=2.3,xtick={1,2},ymin=0,ymax=4.5,
+  tick label style={font=\footnotesize},label style={font=\footnotesize},
+  legend style={font=\scriptsize,at={(0.03,0.03)},anchor=south west,draw=none,fill=none},
+  ymajorgrids,grid style={tvlight},axis line style={tvgray},title={\footnotesize (b) decode}]
+\addplot[mark=*,mark size=2.6pt,thick,tvblue] coordinates {(1,3.074) (2,1.927)};
+\addlegendentry{per stream}
+\addplot[mark=square*,mark size=2.6pt,thick,tvorange] coordinates {(1,3.074) (2,3.855)};
+\addlegendentry{aggregate}
+\end{axis}
+\end{tikzpicture}
+\caption{Calibration on the author's machine (0.5B model, two slots). (a) TTFT for one-token requests against prompt length; the fitted line crosses below zero at zero prompt tokens. (b) Decode rate per stream and aggregate at concurrency 1 and 2.}
+\label{fig:calib}
+\end{figure}
+
+\paragraph{Reading these numbers.}
+\begin{enumerate}
+\item \emph{The rates are implausibly low for this engine.} We would expect a 0.5-billion-parameter, 4-bit model on a few CPU threads to be much faster than 2 to 3 tokens/s (to our knowledge, tens of tokens per second or more). We did not record the cause. Candidate explanations, none tested, are CPU contention, power or thermal limits, weights paged in from slow storage, and an unrepresentative thread or build configuration. We therefore treat this environment as unrepresentative and draw no conclusion about llama.cpp's CPU performance from it.
+\item \emph{The $R^2$ gate accepted a physically impossible fit.} The intercept of $-12.9$\,s means the fitted time to process zero tokens is negative, and the point-to-point slopes range from 0.16 to 0.59\,s/token, so the relation is far from linear although $R^2$ is high. With one sample per length and five lengths, $R^2$ alone is a weak gate. After this finding the calibration gate was tightened in the repository: a prefill rate is now withheld, with a stated reason, unless there are at least three repeats per prompt length, the median TTFT rises with prompt length, and the intercept is not clearly negative. Applying the new rule to this artifact by arithmetic rejects it, because the intercept of $-12.9$\,s is below the tolerance. The tightened gate is unit-tested on synthetic data but has not yet been run on a real machine.
+\item \emph{The usual prefill/decode relation is reversed.} Prefill cost of 0.43\,s per token exceeds the single-stream decode cost of 0.325\,s per token, whereas prefill normally processes many tokens per step and is cheaper per token. This points to a disturbed measurement rather than engine behaviour, and these data cannot support or refute the premise that prefill dominates cost on CPU.
+\item \emph{Concurrency.} Going from one to two streams raised aggregate decode from 3.07 to 3.85 tokens/s (a factor of 1.25) while each stream kept 63\% of its single-stream rate. The single-stream value is one sample, so there is no estimate of variance.
+\item \emph{Link to the cost model.} In the notation of Section~\ref{sec:est}, $\alpha\approx0.43$\,s per prompt token and $\beta\approx0.52$\,s per output token (from the recommended decode rate), so a request with 100 prompt tokens and 64 output tokens would be estimated at about 76\,s. This is arithmetic on a calibration we consider unrepresentative, not a validated prediction. The recommended estimator rates are 2.33 and 1.93 tokens/s, and the suggested SLOs from the per-token time at concurrency 1 (0.325\,s) are 1.63\,s (strict, $5\times$) and 8.13\,s (relaxed, $25\times$).
+\item \emph{Practical consequence.} By arithmetic, not measurement: a replay of 400 requests with an illustrative 64 output tokens each is 25{,}600 tokens, which at 3.85 tokens/s aggregate is about 6{,}600\,s, or 1.8 hours, of decode alone per replay. With at least five repeats, three policies, several rates and several workloads, the planned evaluation is infeasible in this environment.
+\end{enumerate}
+What this run does show is narrower: the calibration pipeline works end to end through the real adapter (requests sent, usage read, rates fitted, SLOs suggested, artifact written). It is a plumbing check, not a performance characterization.
+Before the exploratory phase the calibration will be repeated on a quiet, documented machine and compared with llama.cpp's own benchmark tool.
+
+\subsection{Not yet measured}
+\label{sec:unmeasured}
+No scheduling policy has been run through THROVEX on a real inference engine. Unmeasured: H1 to H6 and EQ1, EQ3 to EQ6; the second half of EQ2 (THROVEX against a direct \code{llama-server}); slot pinning (C3 failed); save and restore at realistic KV sizes; the supervised launch and restart path on a real \code{llama-server};
+the accuracy of the approximate prompt-token counter on natural text; the order in which the engine drains its own queue (C9 shows queueing, not order); the Grafana dashboard; and a calibration that reflects what the engine can do on a healthy machine. The concurrency levels 4 and 8 of the evidence plan require a machine with at least that many slots.
+
+%------------------------------------------------------------------
+\section{Threats to Validity and Limitations}
+\label{sec:threats}
+\paragraph{Construct validity.}
+Section~\ref{sec:sanity} uses a synthetic backend and Section~\ref{sec:overhead} a zero-latency one. Prompt token counts are approximate unless the backend reports usage; C10 shows the characters-per-token ratio is model, template and text dependent.
+Streamed chunks can undercount tokens for some scripts (C6 confirms one chunk per token only for this build and prompt), and finish reasons are inferred from token counts.
+
+\paragraph{Internal validity.}
+The overhead run used one shared vCPU. The real-engine artifacts come from a single run each on one slow, noisy machine whose CPU, governor and power state are unrecorded, with one sample per calibration point. The supervised adapter path was tested against a stub, not the real server. The code, tests and this manuscript share an author and an AI assistant, so shared blind spots are possible.
+Mutation testing was manual and has no score. C3 is unresolved. All thresholds are provisional until the exploratory phase.
+
+\paragraph{External validity.}
+Results will describe one CPU, one model and one llama.cpp commit; the real-engine checks so far cover one build with a 0.5B model on Windows, while hardware discovery and most scripts were developed and tested on Linux. The design is non-preemptive and single-node, so transfer from preemptive, GPU-based results is an open question that the hypotheses are designed to test.
+
+\paragraph{Operations and security.}
+There is no authentication, TLS or per-client limit, and the priority header is client-controlled, so exposing the server lets any caller jump the queue.
+
+\paragraph{Novelty.}
+The literature search was bounded (December 2026). Six works were read in full (one without its final appendix), two software projects only through their published READMEs, and several others, including Orca, vLLM and DistServe, only through search results and citations;
+many related systems were not read. Capabilities presented here may already exist elsewhere.
+
+%------------------------------------------------------------------
+\section{Roadmap and Conclusion}
+\label{sec:conc}
+THROVEX is a working orchestration layer for CPU-class LLM serving, verified against stubs and, for eight of eleven assumptions, against a real llama.cpp build, together with a methodology for evaluating scheduling decisions without fooling oneself: open-loop traces, paired comparison, prefix-cache-safe prompts,
+relative SLOs and pre-registration. Its measured overhead on a synthetic backend is small in absolute terms (under one millisecond of CPU per request and under 40\,$\mu$s per token on a shared single core). The real-build check confirmed the central design premise, that an engine left to queue requests itself hides ordering from any external scheduler,
+and it exposed an open problem (slot pinning) and a weakness in the calibration gate. The scientific questions remain open.
+
+\paragraph{Next steps, in order.}
+(1) Resolve C3 on a pinned build and repeat C7 at realistic KV sizes; (2) re-run calibration with the tightened gate on a quiet, documented machine, compared with llama.cpp's own benchmark tool; (3) measure EQ2 against a direct \code{llama-server} and EQ1 capacity; (4) freeze thresholds; (5) run H4, H1, H2 and H3.
+
+\paragraph{Roadmap (from the project presentation).}
+\textbf{V1}: functional prototype and benchmark suite (this paper). \textbf{V2}: multi-backend and adaptive orchestration, including the hooks a fairness policy needs, a concurrency cap, batch-flag selection from calibration, and ageing. \textbf{V3}: advanced batching, scheduling research,
+KV-cache research and selected C++/CUDA work, including external preemption (H6) and GPU placement (H7) when CUDA hardware is available. Native C++ or CUDA work happens only on profiling evidence (ADR 0003). A negative result on any hypothesis will be published with the same detail as a positive one. The framing that intelligence is created by models while scale is engineered by infrastructure motivates this work; it is a thesis, not a finding of this paper.
+
+\paragraph{AI-assistance disclosure.}
+The framework, its tests and this manuscript were developed in collaboration with an AI assistant (Claude, Anthropic). The author is responsible for the content. Check the target venue's policy on AI assistance before submission.
+
+\paragraph{Availability.}
+Source code: \url{https://github.com/maroofiums/throvex}. The raw files for Sections~\ref{sec:overhead} and~\ref{sec:sanity} are in the repository under \code{bench/results/}; the verification and calibration artifacts of Sections~\ref{sec:real} and~\ref{sec:calib} are in \code{bench/results/llamacpp-real-2026-12-18/} with SHA-256 checksums.
+
+%------------------------------------------------------------------
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}
+\bibitem[Yu et~al.(2022)]{orca} Yu, G.-I., Jeong, J.~S., Kim, G.-W., Kim, S., Chun, B.-G. Orca: A Distributed Serving System for Transformer-Based Generative Models. \emph{OSDI}, 2022, pp.\ 521--538.
+\bibitem[Kwon et~al.(2023)]{vllm} Kwon, W., et al. Efficient Memory Management for Large Language Model Serving with PagedAttention. \emph{SOSP}, 2023, pp.\ 611--626.
+\bibitem[Agrawal et~al.(2024)]{sarathi} Agrawal, A., et al. Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve. \emph{OSDI}, 2024. arXiv:2403.02310.
+\bibitem[Zhong et~al.(2024)]{distserve} Zhong, Y., et al. DistServe: Disaggregating Prefill and Decoding for Goodput-optimized Large Language Model Serving. \emph{OSDI}, 2024. arXiv:2401.09670.
+\bibitem[Wu et~al.(2026)]{fastserve} Wu, B., Zhong, Y., Zhang, Z., Liu, S., Liu, F., Sun, Y., Huang, G., Liu, X., Jin, X. FastServe: Iteration-Level Preemptive Scheduling for Large Language Model Inference. \emph{NSDI}, 2026. arXiv:2305.05920. Figures differ between versions; quote with a version.
+\bibitem[Sheng et~al.(2024)]{vtc} Sheng, Y., et al. Fairness in Serving Large Language Models. \emph{OSDI}, 2024, pp.\ 965--988. arXiv:2401.00588.
+\bibitem[Fu et~al.(2024)]{ltr} Fu, Y., et al. Efficient LLM Scheduling by Learning to Rank. \emph{NeurIPS}, 2024. arXiv:2408.15792 (v1 text read).
+\bibitem[Dai et~al.(2026)]{dai} Dai, J.~G., Deng, T., Li, Y., Peng, T. Throughput-Optimal Scheduling Algorithms for LLM Inference and AI Agents. arXiv:2504.07347 (v3, May 2026).
+\bibitem[Kethisvarasuthan and Peiris(2026)]{kp} Kethisvarasuthan, H., Peiris, S.~M. Write, Return, Reserve: KV Memory for Multi-User CPU LLM Servers under a Memory Budget. arXiv:2612.02487, submitted 2 December 2026.
+\bibitem[Zheng et~al.(2024)]{sglang} Zheng, L., et al. SGLang: Efficient Execution of Structured Language Model Programs. \emph{NeurIPS}, 2024. arXiv:2312.07104 (cited only for the one-line characterization in Section~\ref{sec:related}; not read in full).
+\bibitem[NVIDIA(2026)]{trtllm} NVIDIA. TensorRT-LLM. \url{https://github.com/NVIDIA/TensorRT-LLM} (software).
+\bibitem[slim-serve(2026)]{slimserve} slim-serve 0.1.0. Python Package Index, October 2026 (software; README only).
+\bibitem[narwhal-inference(2026)]{narwhal} narwhal-inference 0.13.0. Python Package Index, 2026 (software; README and changelog only).
+\bibitem[Gerganov et~al.(2026)]{llamacpp} Gerganov, G., et al. llama.cpp. \url{https://github.com/ggml-org/llama.cpp} (software; build b13368-7b923e60a used here).
+\bibitem[Qwen Team(2024)]{qwen} Qwen Team. Qwen2.5 Technical Report. arXiv:2412.15115, 2024 (model family used for the real-engine checks).
+\end{thebibliography}
+
+%------------------------------------------------------------------
+\appendix
+\section{Reproducing and verifying}
+\label{app:repro}
+\begin{lstlisting}
+uv sync --group dev && pytest -q                  # 318 tests
+python scripts/demo.py --out demo-out             # synthetic end-to-end demonstration
+python scripts/measure_overhead.py --repeats 5    # overhead measurement on your machine
+python scripts/verify_llamacpp.py --binary <llama-server> --model <model.gguf>
+throvex calibrate config/example.llamacpp.toml --out calibration.json
+\end{lstlisting}
+The verification script runs 11 checks against a real build: health during loading (C0); concurrent progress on separate slots (C1); per-slot context equal to total context divided by slots (C2); slot pinning (C3); stream abort on disconnect (C4);
+the tokenize endpoint (C5); exact output length with \code{ignore\_eos} (C6); slot save and restore (C7); metric and slot fields (C8); behaviour when all slots are busy (C9); and the relation between characters and prompt tokens (C10).
+Its real-build result is in Table~\ref{tab:verif}. The earlier run against our stub (8 passes, 1 failure because the stub has no llama.cpp metrics, 2 informational) showed only that the script can tell outcomes apart; the counts coincide with, but are unrelated to, the real-build counts.
+The command used for the real build was \code{llama-server -m <Qwen2.5-0.5B-Instruct Q4\_K\_M.gguf> --host 127.0.0.1 --port 18080 -np 2 -c 4096 --metrics --slot-save-path <tmp> -t 3}.
+
+\section{Architecture decision records}
+\label{app:adr}
+0001 record decisions; 0002 modular monolith; 0003 Python first, native code only on profiling evidence; 0004 engine as a supervised subprocess over HTTP; 0005 slot-gated dispatch; 0006 extension model (protocols, entry points, pure policies);
+0007 estimators return uncertainty; 0008 the event trace as source of truth; 0009 benchmark methodology (with two addenda); 0010 hardware abstraction independent of CPU or GPU; 0011 implementation-status tracking; 0012 API surface and tooling.
+
+\section{Mapping the project presentation to this paper}
+\label{app:map}
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\textwidth}{@{}L{4.6cm} X@{}}
+\toprule
+Presentation element & Status in V1 as reported here\\
+\midrule
+Applications $\to$ THROVEX $\to$ llama.cpp (GGUF) & implemented as drawn in Figure~\ref{fig:arch}\\
+API gateway, admission controller, bounded async queue & implemented\\
+Request registry, lifecycle state machine, cancellation, timeouts & implemented; stages \emph{validated} and \emph{scheduled} are folded into \code{RECEIVED}$\to$\code{QUEUED}/\code{REJECTED} and the queue-to-dispatch decision, \emph{running} is \code{DISPATCHED}/\code{STREAMING}; \code{TIMED\_OUT} is an added terminal state\\
+Scheduling: FCFS, priority, cost-aware & implemented as fcfs, priority, sjf-estimate; ageing specified, not implemented\\
+Cost $C_i=\alpha P_i+\beta O_i$ & implemented as $P/\rho_{\text{prefill}}+N/\rho_{\text{decode}}$ with $\rho$ from calibration (Section~\ref{sec:est})\\
+Dispatcher, backend adapter, backend health & implemented; real-build checks 8 of 11 pass (Section~\ref{sec:real}); multi-backend adapters are V2\\
+Observability: TTFT, ITL, TPOT, E2E, queue time, throughput & derived from the event trace; Prometheus observer and Grafana dashboard implemented\\
+CPU/RAM/GPU/VRAM utilization where supported & hardware facts recorded in the manifest; continuous utilization sampling is not part of the results reported\\
+Dashboard, benchmark history (presentation lists Streamlit and SQLite) & not part of the implemented V1 reported here; traces and manifests are files in fresh run directories\\
+Evidence plan: concurrency 1, 2, 4, 8; short, long, mixed, burst & workloads W1--W5; concurrency levels limited by slot count; \tbm\\
+Policies compared: FCFS, priority, cost-aware & H1 compares four orderings; priority is not a hypothesis target because the header is client-controlled\\
+Metrics: fairness, starvation, P50/P95 TTFT and E2E, throughput, queue time, failure rate, utilization & Section~\ref{sec:method}; fairness is H5; utilization not reported\\
+Stack: Python, asyncio, FastAPI, HTTPX, Pydantic, llama.cpp, GGUF, Pytest & as implemented (plus uvicorn, prometheus-client, psutil, typer, Hypothesis)\\
+V1 / V2 / V3 & Section~\ref{sec:conc}\\
+\bottomrule
+\end{tabularx}
+\caption{Presentation-to-paper mapping.}
+\end{table}
+
+\end{document}

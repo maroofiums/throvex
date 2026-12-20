@@ -20,9 +20,15 @@ class FeasibilityAdmission:
     name = "feasibility"
 
     def __init__(self, clamp: bool = False) -> None:
+        """Create the policy.
+
+        Args:
+            clamp: If True, shrink ``max_tokens`` to fit instead of rejecting.
+        """
         self._clamp = clamp
 
     def decide(self, req: QueuedRequest, state: AdmissionState) -> AdmissionDecision:
+        """Accept, clamp or reject (``exceeds_slot_context``) based on the slot context."""
         room = state.ctx_per_slot - req.prompt_tokens
         if req.max_tokens <= room:
             return AdmissionDecision.accept()
@@ -46,11 +52,20 @@ class BacklogBudgetAdmission:
     requires_estimator = True  # without estimates it never rejects (fail-open)
 
     def __init__(self, max_backlog_s: float) -> None:
+        """Create the policy.
+
+        Args:
+            max_backlog_s: Largest total estimated queued work, in seconds, that is allowed.
+
+        Raises:
+            ValueError: If ``max_backlog_s`` is not positive.
+        """
         if max_backlog_s <= 0:
             raise ValueError("max_backlog_s must be > 0")
         self._max = max_backlog_s
 
     def decide(self, req: QueuedRequest, state: AdmissionState) -> AdmissionDecision:
+        """Reject with ``deadline_unreachable`` or ``backlog_budget``; otherwise accept."""
         est = req.estimate
         if est is None:
             return AdmissionDecision.accept()
@@ -72,9 +87,15 @@ class CompositeAdmission:
     name = "composite"
 
     def __init__(self, *policies: AdmissionPolicy) -> None:
+        """Create the combination.
+
+        Args:
+            *policies: Policies to run, in order.
+        """
         self._policies = policies
 
     def decide(self, req: QueuedRequest, state: AdmissionState) -> AdmissionDecision:
+        """Return the first rejection, else the smallest clamp, else accept."""
         clamp: int | None = None
         for policy in self._policies:
             d = policy.decide(req, state)

@@ -26,6 +26,15 @@ _INTERESTING_FLAGS = (
 
 @dataclass(frozen=True, slots=True)
 class DeviceInfo:
+    """One compute device.
+
+    Attributes:
+        kind: ``"cpu"`` in V1 (GPU discovery is not implemented).
+        name: Device name.
+        memory_total_bytes: Total memory, if known.
+        memory_available_bytes: Available memory at discovery time, if known.
+    """
+
     kind: str  # "cpu" in V1
     name: str
     memory_total_bytes: int | None
@@ -34,6 +43,18 @@ class DeviceInfo:
 
 @dataclass(frozen=True, slots=True)
 class CpuInfo:
+    """Facts about the CPU.
+
+    Attributes:
+        model: CPU model name.
+        architecture: Machine architecture, for example ``x86_64``.
+        physical_cores: Physical core count, if known.
+        logical_cores: Logical core count.
+        flags: Recorded instruction-set flags relevant to llama.cpp (for example ``avx2``).
+        max_freq_mhz: Maximum frequency in MHz, if known.
+        governor: Linux frequency governor, or ``None`` when unreadable.
+    """
+
     model: str
     architecture: str
     physical_cores: int | None
@@ -45,6 +66,20 @@ class CpuInfo:
 
 @dataclass(frozen=True, slots=True)
 class HardwareProfile:
+    """Facts about this machine, recorded in every manifest. Facts, not performance.
+
+    Attributes:
+        os: Operating system and release.
+        kernel: Kernel or OS version string.
+        python_version: Python version.
+        cpu: CPU facts.
+        memory_total_bytes: Total RAM in bytes.
+        memory_available_bytes: Available RAM at discovery time.
+        on_battery: True if running on battery, ``None`` if unknown.
+        devices: One entry per compute device.
+        background_cpu_percent: CPU load sampled before a run, when requested.
+    """
+
     os: str
     kernel: str
     python_version: str
@@ -53,8 +88,10 @@ class HardwareProfile:
     memory_available_bytes: int | None
     on_battery: bool | None
     devices: tuple[DeviceInfo, ...] = field(default_factory=tuple)
+    background_cpu_percent: float | None = None  # sampled over ~0.5 s when requested
 
     def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable dictionary."""
         return asdict(self)
 
 
@@ -89,7 +126,20 @@ def _read(path: str) -> str | None:
         return None
 
 
-def discover_hardware(cpuinfo_text: str | None = None) -> HardwareProfile:
+def discover_hardware(
+    cpuinfo_text: str | None = None, *, sample_load: bool = False
+) -> HardwareProfile:
+    """Discover CPU and memory facts of this machine.
+
+    Args:
+        cpuinfo_text: Contents of ``/proc/cpuinfo``. Read from the system when omitted (pass a
+            string in tests).
+        sample_load: Sample CPU utilization for about half a second and store it as
+            ``background_cpu_percent``. Used by calibration to flag a busy machine.
+
+    Returns:
+        The hardware profile.
+    """
     import psutil
 
     if cpuinfo_text is None:
@@ -97,6 +147,7 @@ def discover_hardware(cpuinfo_text: str | None = None) -> HardwareProfile:
     model, flags = parse_cpuinfo(cpuinfo_text)
     arch = platform.machine() or "unknown"
     model = model or platform.processor() or arch
+    load = float(psutil.cpu_percent(interval=0.5)) if sample_load else None
     freq = psutil.cpu_freq()
     mem = psutil.virtual_memory()
     battery = psutil.sensors_battery() if hasattr(psutil, "sensors_battery") else None
@@ -118,6 +169,7 @@ def discover_hardware(cpuinfo_text: str | None = None) -> HardwareProfile:
         memory_available_bytes=int(mem.available),
         on_battery=None if battery is None else (not battery.power_plugged),
         devices=(DeviceInfo("cpu", model, int(mem.total), int(mem.available)),),
+        background_cpu_percent=load,
     )
 
 
@@ -133,4 +185,9 @@ def benchmark_warnings(profile: HardwareProfile) -> list[str]:
         warnings.append("running on battery: the CPU may be power-limited")
     if gov is None:
         warnings.append("CPU governor could not be read; frequency scaling state is unknown")
+    load = profile.background_cpu_percent
+    if load is not None and load > 20.0:
+        warnings.append(
+            f"background CPU load was {load:.0f}% before the run: results may be contended"
+        )
     return warnings

@@ -30,7 +30,19 @@ EVENT_BY_STATE: dict[RequestState, str] = {
 
 
 class TraceWriter:
-    """RequestObserver that writes lifecycle events as JSON lines."""
+    """RequestObserver that writes lifecycle events as JSON lines.
+
+    The ``run_start`` header is written (and flushed) on construction. Terminal events are
+    flushed immediately.
+
+    Args:
+        stream: Open text stream to append to.
+        run_id: Run id recorded on every line.
+        clock: Monotonic clock for the header. Must be the clock the dispatcher uses.
+        wall_clock: Wall clock for the header.
+        include_token_times: Write every token's arrival time on the terminal event. Needed for
+            TPOT and ITL; disable to shrink traces.
+    """
 
     def __init__(
         self,
@@ -58,6 +70,7 @@ class TraceWriter:
         self._stream.write(json.dumps(obj, separators=(",", ":")) + "\n")
 
     def on_transition(self, record: RequestRecord, new_state: RequestState, t: float) -> None:
+        """Write one event line for the transition."""
         req = record.request
         ev: dict[str, object] = {
             "schema": TRACE_SCHEMA,
@@ -102,4 +115,5 @@ class TraceWriter:
             self._stream.flush()
 
     def close(self) -> None:
+        """Flush the stream (the caller owns and closes it)."""
         self._stream.flush()

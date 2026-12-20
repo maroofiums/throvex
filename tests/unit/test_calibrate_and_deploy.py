@@ -28,7 +28,7 @@ async def test_calibration_recovers_known_rates_from_the_fake_backend():
         slots=2, ctx_per_slot=2048, prefill_s_per_token=0.0005, decode_s_per_token=0.004
     )
     await b.start()
-    r = await calibrate_backend(b, repeats=2, decode_tokens=24)
+    r = await calibrate_backend(b, repeats=2, decode_tokens=24, min_repeats=1)
     assert r["schema"] == "throvex.calibration/0"
     pf = r["prefill"]["rate_tokens_per_s"]
     assert pf is not None and 1400 < pf < 2600  # real timers: wide tolerance
@@ -44,7 +44,7 @@ async def test_calibration_recovers_known_rates_from_the_fake_backend():
 async def test_calibration_refuses_to_invent_a_prefill_rate_when_there_is_no_signal():
     b = FakeBackend(slots=1, ctx_per_slot=2048, prefill_s_per_token=0.0, decode_s_per_token=0.002)
     await b.start()
-    r = await calibrate_backend(b, repeats=2, decode_tokens=12)
+    r = await calibrate_backend(b, repeats=2, decode_tokens=12, min_repeats=1)
     assert r["prefill"]["rate_tokens_per_s"] is None
     assert "prefill_tokens_per_s" not in r["recommended_estimator_options"]
     assert any("prefill" in w for w in r["warnings"])
@@ -68,7 +68,7 @@ def test_calibrate_cli_prints_a_pasteable_estimator_section(tmp_path):
         "prefill_s_per_token = 0.0004\ndecode_s_per_token = 0.003\n"
     )
     out = tmp_path / "cal.json"
-    r = CliRunner().invoke(app, ["calibrate", str(cfg), "--out", str(out), "--repeats", "2"])
+    r = CliRunner().invoke(app, ["calibrate", str(cfg), "--out", str(out), "--repeats", "3"])
     assert r.exit_code == 0, r.output
     assert "[estimator]" in r.output and "prefill_tokens_per_s" in r.output
     assert json.loads(out.read_text())["schema"] == "throvex.calibration/0"
@@ -136,7 +136,7 @@ class _NoisyPrefill(FakeBackend):
 async def test_noisy_data_with_a_positive_slope_is_still_refused_by_the_r2_gate():
     b = _NoisyPrefill(slots=1, ctx_per_slot=2048)
     await b.start()
-    r = await calibrate_backend(b, repeats=2, decode_tokens=8)
+    r = await calibrate_backend(b, repeats=2, decode_tokens=8, min_repeats=1)
     assert r["prefill"]["fit"]["slope_s_per_token"] > 0  # a naive fit would report a rate
     assert r["prefill"]["fit"]["r2"] < 0.8
     assert r["prefill"]["rate_tokens_per_s"] is None
@@ -165,7 +165,7 @@ class _Contended(FakeBackend):
 async def test_recommended_decode_rate_is_the_one_at_the_highest_concurrency():
     b = _Contended(slots=2, ctx_per_slot=2048)
     await b.start()
-    r = await calibrate_backend(b, repeats=2, decode_tokens=24)
+    r = await calibrate_backend(b, repeats=2, decode_tokens=24, min_repeats=1)
     by_c = r["decode"]["by_concurrency"]
     c1, c2 = by_c["1"]["per_stream_tokens_per_s"], by_c["2"]["per_stream_tokens_per_s"]
     assert c2 < 0.75 * c1  # contention is visible in the measurement
@@ -177,7 +177,7 @@ async def test_calibration_suggests_slos_as_multiples_of_the_measured_per_token_
         slots=2, ctx_per_slot=2048, prefill_s_per_token=0.0002, decode_s_per_token=0.002
     )
     await b.start()
-    r = await calibrate_backend(b, repeats=2, decode_tokens=24)
+    r = await calibrate_backend(b, repeats=2, decode_tokens=24, min_repeats=1)
     slo = r["suggested_slo"]
     c1 = r["decode"]["by_concurrency"]["1"]["per_stream_tokens_per_s"]
     assert slo["tpot_s_at_c1"] == pytest.approx(1.0 / c1)

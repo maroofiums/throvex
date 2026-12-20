@@ -63,6 +63,49 @@ def _free_port() -> int:
 
 
 class LlamaCppBackend:
+    """Backend that drives ``llama-server`` over HTTP and SSE (registered as ``llamacpp``).
+
+    Two modes. *Spawned*: give ``binary`` and ``model_path`` and THROVEX starts, supervises and
+    restarts the process. *External*: give ``base_url`` and THROVEX attaches to a server you run
+    yourself (no supervision, no restarts).
+
+    Args:
+        binary: Path to the ``llama-server`` executable (spawned mode).
+        model_path: Path to the GGUF model (spawned mode).
+        base_url: URL of a running server (external mode). Cannot be combined with
+            ``binary`` or ``model_path``.
+        slots: Parallel sequences, passed as ``-np``. The server's own report overrides it.
+        ctx_total: Total context, passed as ``-c``. Assumed to be split evenly across slots.
+        threads: CPU threads, passed as ``-t``. Leave one core free for THROVEX.
+        host: Address the spawned server binds.
+        port: Port for the spawned server. 0 picks a free port.
+        extra_args: Extra command-line arguments. ``--kv-unified`` is rejected because it breaks
+            the per-slot context assumption.
+        startup_timeout_s: How long to wait for the model to load.
+        restart: Restart a crashed spawned server.
+        max_restarts: Consecutive failed restarts before giving up (``health`` then reports
+            ``UNHEALTHY``).
+        restart_backoff_s: Base delay between restarts, doubled after each failure.
+        restart_wait_s: How long a request waits for a restarting server before failing.
+        cache_prompt: Value of ``cache_prompt`` sent with every request.
+        request_overrides: Extra JSON fields merged into every request body, for example
+            ``{"temperature": 0, "ignore_eos": true}`` for deterministic benchmarks.
+        hash_model: Record the model's SHA-256 in the manifest (slow once for large models).
+
+    Raises:
+        ValueError: If neither ``base_url`` nor both ``binary`` and ``model_path`` are given, if
+            they are mixed, if ``slots`` or ``ctx_total`` are invalid, or if ``extra_args``
+            contains ``--kv-unified``.
+
+    Attributes:
+        restarts: Number of restarts performed so far.
+
+    Note:
+        Several assumptions in this adapter are unverified against real llama.cpp until you run
+        ``scripts/verify_llamacpp.py`` on your build. See the how-to guide
+        "Verify a llama.cpp build".
+    """
+
     name = "llamacpp"
     _CONNECT_RETRIES = 3
 
@@ -224,6 +267,15 @@ class LlamaCppBackend:
             )  # fmt: skip
 
     async def start(self) -> None:
+        """Spawn (or attach to) the server and wait until it is ready.
+
+        Reads ``/props`` for the real slot count and starts the restart supervisor when the
+        process is spawned. Does nothing if already started.
+
+        Raises:
+            BackendError: If the binary cannot run, the process exits during startup, or the
+                server is not ready within ``startup_timeout_s``.
+        """
         if self._started:
             return
         self._stopping = False
@@ -292,6 +344,7 @@ class LlamaCppBackend:
             self._client = None
 
     async def stop(self) -> None:
+        """Stop supervising, terminate the spawned process (kill after 10 s) and close HTTP."""
         self._stopping = True
         self._ready.clear()
         if self._supervisor is not None:
@@ -304,6 +357,12 @@ class LlamaCppBackend:
     # ---- protocol -------------------------------------------------------------------------------
 
     async def health(self) -> HealthStatus:
+        """Probe ``/health``.
+
+        Returns:
+            ``HEALTHY`` on 200, ``STARTING`` on 503 or before start, otherwise ``UNHEALTHY``
+            (process dead, unreachable, or restart limit reached).
+        """
         if self._failed:
             return HealthStatus.UNHEALTHY
         if not self._started:
@@ -321,9 +380,11 @@ class LlamaCppBackend:
         return HealthStatus.STARTING if r.status_code == 503 else HealthStatus.UNHEALTHY
 
     def capacity(self) -> BackendCapacity:
+        """Return slots and ``ctx_total // slots`` (the even split is an unverified assumption)."""
         return self._capacity
 
     def describe(self) -> dict[str, str]:
+        """Return manifest facts: mode, binary, model, build info, command line, flags, hash."""
         info = {
             "kind": "llamacpp",
             "mode": "external" if self._external_url else "spawned",
@@ -357,6 +418,23 @@ class LlamaCppBackend:
             raise BackendError("backend unavailable (not ready)") from exc
 
     async def generate(self, req: BackendRequest) -> AsyncIterator[TokenEvent]:
+        """Stream one chat completion from the server.
+
+        Closing the iteration closes the HTTP stream, which is how a request is aborted. A
+        transport failure before response headers is retried up to three times (nothing was
+        generated, so a retry cannot duplicate work).
+
+        Args:
+            req: The request. Empty ``messages`` produce a synthetic prompt of about
+                ``prompt_tokens`` tokens.
+
+        Yields:
+            Token events. The final event has ``is_last=True``.
+
+        Raises:
+            BackendError: If the server is unavailable, answers with a non-200 status, or the
+                stream breaks.
+        """
         # A request can arrive just after a crash but before the supervisor notices it. A transport
         # failure before response headers is retried (nothing was generated, so it is safe).
         for attempt in range(self._CONNECT_RETRIES + 1):
@@ -419,9 +497,11 @@ class LlamaCppBackend:
             yield replace(pending, is_last=True)
 
     async def cancel(self, request_id: str) -> None:
+        """Do nothing: closing the stream is the abort path for this adapter."""
         return None  # closing the stream is the abort path
 
     async def resource_usage(self) -> ResourceReport:
+        """Return an empty report (process metrics are not collected yet)."""
         return ResourceReport()
 
 

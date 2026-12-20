@@ -1,4 +1,7 @@
-"""Telemetry. Status: trace writer/reader, derived metrics and Prometheus observer implemented."""
+"""Telemetry: the JSONL trace (writer and reader), derived metrics and Prometheus observer.
+
+Status: implemented. The trace is the source of truth; metrics and reports are derived from it.
+"""
 
 import logging
 
@@ -20,12 +23,17 @@ logger = logging.getLogger(__name__)
 
 
 class CompositeObserver:
-    """Fan a transition out to several observers; one failing observer never blocks the rest."""
+    """Fan a transition out to several observers; one failing observer never blocks the rest.
+
+    Args:
+        *observers: Observers to notify, in order.
+    """
 
     def __init__(self, *observers: RequestObserver) -> None:
         self._observers = observers
 
     def on_transition(self, record: RequestRecord, new_state: RequestState, t: float) -> None:
+        """Forward the transition to every observer, logging and swallowing exceptions."""
         for o in self._observers:
             try:
                 o.on_transition(record, new_state, t)

@@ -20,6 +20,14 @@ logger = logging.getLogger(__name__)
 
 
 class RequestState(enum.Enum):
+    """Lifecycle states of a request.
+
+    The legal moves are: ``RECEIVED`` to ``REJECTED`` or ``QUEUED``; ``QUEUED`` to
+    ``DISPATCHED``; ``DISPATCHED`` to ``STREAMING`` or ``COMPLETED``; ``STREAMING`` to
+    ``COMPLETED``; and any non-terminal state to ``CANCELLED``, ``TIMED_OUT`` or ``FAILED``.
+    ``REJECTED``, ``COMPLETED``, ``CANCELLED``, ``TIMED_OUT`` and ``FAILED`` are terminal.
+    """
+
     RECEIVED = "received"
     REJECTED = "rejected"
     QUEUED = "queued"
@@ -57,7 +65,21 @@ class InvalidTransition(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Request:
-    """Immutable description of what the client asked for."""
+    """Immutable description of what the client asked for.
+
+    Attributes:
+        request_id: Unique id while the request is active.
+        prompt_tokens: Prompt length in tokens.
+        max_tokens: Output cap in tokens.
+        client_id: Client identity for fairness and reporting.
+        priority: Client-supplied priority (lower is served first by ``priority``).
+        deadline_s: Relative time budget from receipt in seconds, or ``None``.
+        messages: Chat messages passed to the backend. Never written to traces.
+
+    Raises:
+        ValueError: If ``request_id`` is empty, ``prompt_tokens`` is negative, ``max_tokens``
+            is below 1, or ``deadline_s`` is set and not positive.
+    """
 
     request_id: str
     prompt_tokens: int
@@ -85,7 +107,15 @@ class RequestObserver(Protocol):
     telemetry can never change a request's outcome.
     """
 
-    def on_transition(self, record: RequestRecord, new_state: RequestState, t: float) -> None: ...
+    def on_transition(self, record: RequestRecord, new_state: RequestState, t: float) -> None:
+        """Handle one transition.
+
+        Args:
+            record: The request's record (already updated for ``new_state``).
+            new_state: The state just entered.
+            t: Monotonic time of the transition in seconds.
+        """
+        ...
 
 
 class RequestRecord:
@@ -93,6 +123,19 @@ class RequestRecord:
 
     Timestamps come from an injected monotonic clock so tests are deterministic.
     ``token_times`` holds the arrival time of every generated token (for ITL and TPOT).
+
+    Args:
+        request: The request being tracked.
+        clock: Monotonic clock in seconds.
+        observer: Optional observer told about every transition, starting with ``RECEIVED``.
+
+    Attributes:
+        request: The tracked request.
+        reason: Why the request ended (rejection reason, error text), when relevant.
+        token_times: Arrival time of each generated token.
+        estimate: Cost estimate attached at admission, if any.
+        effective_max_tokens: ``max_tokens`` after an admission clamp; ``None`` if not clamped.
+        history: ``(state, time)`` pairs in the order they were entered.
     """
 
     def __init__(
@@ -129,15 +172,27 @@ class RequestRecord:
 
     @property
     def state(self) -> RequestState:
+        """Current lifecycle state."""
         return self._state
 
     @property
     def is_terminal(self) -> bool:
+        """True once the request has reached a terminal state."""
         return self._state in TERMINAL_STATES
 
     def transition(
         self, new_state: RequestState, reason: str | None = None, at: float | None = None
     ) -> None:
+        """Move to ``new_state`` if the lifecycle allows it.
+
+        Args:
+            new_state: State to enter.
+            reason: Short fixed-set reason, recorded for rejection, timeout and failure.
+            at: Timestamp to record instead of reading the clock (used to share one reading).
+
+        Raises:
+            InvalidTransition: If the move is not allowed (for example out of a terminal state).
+        """
         allowed = _ALLOWED.get(self._state, frozenset())
         if new_state not in allowed:
             raise InvalidTransition(

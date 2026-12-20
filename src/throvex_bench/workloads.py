@@ -23,6 +23,18 @@ WORKLOAD_VERSION = "1"
 
 
 def make_dist(spec: dict[str, Any]) -> Callable[[random.Random], int]:
+    """Build an integer sampler from a distribution spec.
+
+    Args:
+        spec: ``{"type": "fixed", "value": v}``, ``{"type": "uniform", "low": a, "high": b}`` or
+            ``{"type": "lognormal", "mu", "sigma", "low", "high"}`` (clipped to ``[low, high]``).
+
+    Returns:
+        A function taking a ``random.Random`` and returning an int.
+
+    Raises:
+        ValueError: If the type is unknown or a uniform range is reversed.
+    """
     kind = spec["type"]
     if kind == "fixed":
         v = int(spec["value"])
@@ -67,10 +79,25 @@ WORKLOADS: dict[str, dict[str, Any]] = {
 
 
 def spec_hash(spec: dict[str, Any]) -> str:
+    """Return the SHA-256 of a workload spec, embedded in traces to detect silent edits."""
     return hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
 
 
 def arrival_offsets(arrival: dict[str, Any], n: int, rng: random.Random) -> list[float]:
+    """Generate ``n`` arrival times in seconds.
+
+    Args:
+        arrival: ``{"type": "poisson" | "uniform" | "onoff", "rate_rps": r}``. ``onoff`` also needs
+            ``on_s`` and ``off_s`` (Poisson during on-periods, silence during off-periods).
+        n: Number of arrivals.
+        rng: Seeded random generator.
+
+    Returns:
+        Non-decreasing offsets from the start of the run.
+
+    Raises:
+        ValueError: If the rate is not positive or the type is unknown.
+    """
     kind = arrival["type"]
     rate = float(arrival.get("rate_rps", 1.0))
     if rate <= 0:
@@ -98,6 +125,19 @@ def arrival_offsets(arrival: dict[str, Any], n: int, rng: random.Random) -> list
 
 @dataclass(frozen=True, slots=True)
 class PlannedRequest:
+    """One request fixed in advance by a trace.
+
+    Attributes:
+        id: Planned id, for example ``W4-000012``. The same id appears in both runs of a paired
+            comparison.
+        t_s: Scheduled send time in seconds from the start of the run.
+        cls: Request class name (for example ``short`` or ``long``).
+        prompt_tokens: Target prompt length in tokens.
+        max_tokens: Output cap.
+        priority: Priority sent in ``X-Throvex-Priority``.
+        client_id: Client identity sent in ``X-Throvex-Client-Id``.
+    """
+
     id: str
     t_s: float
     cls: str
@@ -109,6 +149,13 @@ class PlannedRequest:
 
 @dataclass(frozen=True, slots=True)
 class Trace:
+    """An arrival trace: header metadata plus every planned request.
+
+    Attributes:
+        meta: Schema, workload spec and its hash, arrival process, seed, request and client counts.
+        requests: The planned requests in send order.
+    """
+
     meta: dict[str, Any]
     requests: tuple[PlannedRequest, ...]
 
@@ -120,6 +167,23 @@ def make_trace(
     seed: int,
     clients: int = 1,
 ) -> Trace:
+    """Generate a reproducible arrival trace: the same arguments always give the same traffic.
+
+    Args:
+        workload: Name of a built-in workload (``W1`` to ``W5``) or a custom spec dictionary.
+        arrival: Arrival process, see :func:`arrival_offsets`.
+        n: Number of requests.
+        seed: Seed for sizes, classes, clients and arrival times.
+        clients: Number of distinct client ids to spread requests across.
+
+    Returns:
+        The trace.
+
+    Example:
+        >>> t = make_trace("W1", {"type": "poisson", "rate_rps": 2.0}, n=3, seed=7)
+        >>> len(t.requests), t.requests[0].id
+        (3, 'W1-000000')
+    """
     spec = WORKLOADS[workload] if isinstance(workload, str) else workload
     name = workload if isinstance(workload, str) else spec.get("name", "custom")
     rng = random.Random(seed)
@@ -149,6 +213,7 @@ def make_trace(
 
 
 def write_trace(trace: Trace, path: str | Path) -> None:
+    """Write a trace as JSON lines (a ``meta`` header, then one planned request per line)."""
     with Path(path).open("w", encoding="utf-8") as f:
         f.write(json.dumps({"meta": trace.meta}, sort_keys=True) + "\n")
         for r in trace.requests:
@@ -158,6 +223,12 @@ def write_trace(trace: Trace, path: str | Path) -> None:
 
 
 def read_trace(path: str | Path) -> Trace:
+    """Read a trace written by :func:`write_trace`.
+
+    Raises:
+        ValueError: If the schema is unsupported or the workload spec no longer matches its
+            recorded hash (the file was edited).
+    """
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     meta = json.loads(lines[0])["meta"]
     if meta.get("schema") != TRACE_SCHEMA:

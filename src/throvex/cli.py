@@ -74,6 +74,11 @@ def calibrate(
     except Exception as exc:  # noqa: BLE001
         typer.echo(f"error: calibration failed: {type(exc).__name__}: {exc}", err=True)
         raise typer.Exit(1) from exc
+    from throvex.hardware.profile import benchmark_warnings, discover_hardware
+
+    hw = discover_hardware(sample_load=True)
+    result["hardware"] = hw.to_dict()
+    result["warnings"].extend(benchmark_warnings(hw))
     out.write_text(json.dumps(result, indent=2) + "\n")
     typer.echo(f"wrote {out}")
     for w in result["warnings"]:

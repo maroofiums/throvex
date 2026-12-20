@@ -21,6 +21,7 @@ MANIFEST_SCHEMA = "throvex.manifest/0"
 
 
 def config_hash(config: ThrovexConfig) -> str:
+    """Return the SHA-256 of the canonical JSON form of the effective configuration."""
     canonical = json.dumps(config.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -53,6 +54,25 @@ def build_manifest(
     backend_capacity: dict[str, int],
     backend_info: dict[str, str],
 ) -> dict[str, Any]:
+    """Assemble the run manifest (schema ``throvex.manifest/0``).
+
+    The manifest records everything needed to interpret a run: THROVEX version and git state,
+    Python version, the full effective configuration and its hash, hardware facts, benchmark
+    warnings, and the backend's name, capacity and ``describe()`` facts. It never contains
+    prompt text.
+
+    Args:
+        run_id: Id of the run.
+        created_unix_s: Wall-clock creation time in Unix seconds.
+        config: The effective configuration.
+        hardware: Discovered hardware facts.
+        backend_name: Name of the backend.
+        backend_capacity: ``{"slots": ..., "ctx_per_slot": ...}`` as reported by the backend.
+        backend_info: Backend facts from ``describe()``.
+
+    Returns:
+        A JSON-serializable dictionary.
+    """
     return {
         "schema": MANIFEST_SCHEMA,
         "run_id": run_id,

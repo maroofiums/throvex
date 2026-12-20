@@ -1,0 +1,129 @@
+site_name: THROVEX
+site_description: Trace-driven orchestration layer in front of a CPU llama.cpp server
+repo_name: maroofiums/throvex
+repo_url: https://github.com/maroofiums/throvex
+docs_dir: docs
+strict: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: google
+            show_root_heading: true
+            show_root_full_path: false
+            show_source: false
+            show_signature_annotations: true
+            separate_signature: true
+            signature_crossrefs: true
+            merge_init_into_class: true
+            members_order: source
+            heading_level: 2
+            show_if_no_docstring: false
+            filters: ["!^_"]
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+
+nav:
+  - Home: index.md
+  - Tutorials:
+      - Get started: tutorials/getting-started.md
+      - Write your first scheduling policy: tutorials/first-policy.md
+  - How-to guides:
+      - Configure THROVEX: how-to/configure.md
+      - Use THROVEX from Python: how-to/embed-in-python.md
+      - Write a scheduling policy plugin: how-to/write-scheduling-policy.md
+      - Write an admission policy: how-to/write-admission-policy.md
+      - Write a backend adapter: how-to/write-backend.md
+      - Use llama.cpp and verify it: how-to/use-llamacpp.md
+      - Calibrate the estimator: how-to/calibrate-estimator.md
+      - Benchmark and compare policies: how-to/benchmark.md
+      - Read traces and metrics: how-to/read-traces.md
+      - Troubleshoot: how-to/troubleshooting.md
+  - Reference:
+      - Command line: reference/cli.md
+      - Configuration keys: reference/configuration.md
+      - Configuration file rules: spec/config.md
+      - HTTP API: spec/api.md
+      - Trace schema: spec/trace-schema.md
+      - Glossary: reference/glossary.md
+      - Python API:
+          - Extension SDK: reference/python/sdk.md
+          - Request model: reference/python/core.md
+          - Dispatcher and queue: reference/python/dispatch.md
+          - Scheduling policies: reference/python/scheduler.md
+          - Admission policies: reference/python/admission.md
+          - Estimator: reference/python/estimator.md
+          - Backends: reference/python/backends.md
+          - Configuration and runtime: reference/python/runtime.md
+          - HTTP gateway: reference/python/api.md
+          - Telemetry: reference/python/telemetry.md
+          - Hardware and calibration: reference/python/hardware.md
+          - Benchmark harness: reference/python/bench.md
+  - Explanation:
+      - Architecture: explanation/architecture.md
+      - Slot-gated dispatch: explanation/slot-gated-dispatch.md
+      - Lifecycle and invariants: explanation/lifecycle-and-invariants.md
+      - Cost model and estimates: explanation/cost-model.md
+      - Extension model: explanation/extension-model.md
+      - Traces and reproducibility: explanation/traces-and-reproducibility.md
+      - THROVEX versus the backend: spec/responsibility-boundaries.md
+  - Project:
+      - Status: status.md
+      - Progress: progress.md
+      - First real measurements: runbook-first-measurements.md
+      - Technical specification: spec/v1-technical-specification.md
+      - Benchmarking spec: spec/benchmarking.md
+      - Scheduling policy notes:
+          - FCFS: policies/fcfs.md
+          - Priority: policies/priority.md
+          - SJF with estimates: policies/sjf-estimate.md
+      - Research:
+          - Literature review: research/01-literature-review.md
+          - Gap analysis: research/02-gap-analysis.md
+          - Hypotheses: research/03-hypotheses.md
+          - Reading notes: research/04-reading-notes.md
+          - References: research/references.md
+      - Decisions (ADRs):
+          - Index: decisions/README.md
+          - 0001 Record decisions: decisions/0001-record-architecture-decisions.md
+          - 0002 Modular monolith: decisions/0002-modular-monolith.md
+          - 0003 Python first: decisions/0003-python-first.md
+          - 0004 Backend subprocess over HTTP: decisions/0004-backend-subprocess-over-http.md
+          - 0005 Slot-gated dispatch: decisions/0005-slot-gated-dispatch.md
+          - 0006 Extension model: decisions/0006-extension-model.md
+          - 0007 Estimators return uncertainty: decisions/0007-estimators-return-uncertainty.md
+          - 0008 Event trace as source of truth: decisions/0008-event-trace-source-of-truth.md
+          - 0009 Benchmark methodology: decisions/0009-benchmark-methodology.md
+          - 0010 Hardware abstraction: decisions/0010-hardware-abstraction.md
+          - 0011 Implementation status tracking: decisions/0011-implementation-status-tracking.md
+          - 0012 API surface and tooling: decisions/0012-api-surface-and-tooling.md
+      - Development:
+          - Repository and dependencies: development/repository-and-dependencies.md
+          - Contributing to the docs: development/writing-docs.md

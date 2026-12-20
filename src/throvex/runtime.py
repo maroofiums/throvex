@@ -54,6 +54,20 @@ def _make(registry: Registry[Any], section: str, comp: ComponentConfig) -> Any:
 
 @dataclass
 class Runtime:
+    """A fully wired THROVEX instance. Build it with :func:`build_runtime`.
+
+    Attributes:
+        config: The validated configuration.
+        run_id: Id of this run.
+        run_dir: Directory holding ``manifest.json`` and ``trace.jsonl`` (created by ``start``).
+        hardware: Discovered hardware facts.
+        backend: The inference backend.
+        dispatcher: The slot-gated dispatcher.
+        app: The FastAPI application. Serve it with uvicorn.
+        metrics: Prometheus observer.
+        started: True between ``start`` and ``stop``.
+    """
+
     config: ThrovexConfig
     run_id: str
     run_dir: Path
@@ -69,13 +83,22 @@ class Runtime:
 
     @property
     def manifest_path(self) -> Path:
+        """Path of ``manifest.json`` inside the run directory."""
         return self.run_dir / "manifest.json"
 
     @property
     def trace_path(self) -> Path:
+        """Path of ``trace.jsonl`` inside the run directory."""
         return self.run_dir / "trace.jsonl"
 
     async def start(self) -> None:
+        """Create the run directory, start the backend, write the manifest and open the trace.
+
+        Called by the server's startup hook. Does nothing if already started.
+
+        Raises:
+            FileExistsError: If the run directory already exists (it is never reused).
+        """
         if self.started:
             return
         self.run_dir.mkdir(parents=True, exist_ok=False)  # never reuse a run directory
@@ -101,6 +124,7 @@ class Runtime:
         self.started = True
 
     async def stop(self) -> None:
+        """Stop the backend and close the trace file. Does nothing if not started."""
         if not self.started:
             return
         self.started = False
@@ -121,6 +145,30 @@ def build_runtime(
     hardware: HardwareProfile | None = None,
     wall_clock: Any = time.time,
 ) -> Runtime:
+    """Turn a validated configuration into a runtime without starting anything.
+
+    Constructs the backend, scheduler, estimator, admission policies, dispatcher and HTTP app.
+    It touches no files and starts no processes, so ``throvex validate-config`` can use it.
+
+    Args:
+        config: Validated configuration.
+        hardware: Hardware profile to record. Discovered when omitted.
+        wall_clock: Source of wall-clock seconds, used for the run id and manifest.
+
+    Returns:
+        A :class:`Runtime`. Call ``await runtime.start()`` (or run ``runtime.app`` under uvicorn,
+        which does it for you).
+
+    Raises:
+        ConfigError: If a component name is unknown, its options are rejected, or a component
+            needs an estimator and none is configured.
+
+    Example:
+        >>> from throvex.config import config_from_dict
+        >>> rt = build_runtime(config_from_dict({"backend": {"name": "fake"}}))
+        >>> rt.dispatcher.gate.capacity
+        2
+    """
     backend: InferenceBackend = _make(BACKENDS, "backend", config.backend)
     scheduler = _make(SCHEDULERS, "scheduler", config.scheduler)
     estimator: WorkloadEstimator | None = (

@@ -15,13 +15,36 @@ from throvex.sdk.types import ChatMessage
 
 
 class TokenCounter(Protocol):
+    """Counts the prompt tokens of a chat. Implement it to plug in an exact tokenizer."""
+
     def count(self, messages: Sequence[ChatMessage]) -> tuple[int, str]:
-        """Return (prompt token count, kind) where kind is 'exact' or 'approximate'."""
+        """Count prompt tokens.
+
+        Args:
+            messages: The chat messages.
+
+        Returns:
+            ``(count, kind)`` where ``kind`` is ``"exact"`` or ``"approximate"``. The kind is
+            reported to clients in the ``X-Throvex-Token-Count`` header.
+        """
         ...
 
 
 class ApproxTokenCounter:
-    """About 4 characters per token plus a small per-message overhead. Approximate only."""
+    """About 4 characters per token plus a small per-message overhead. Approximate only.
+
+    Args:
+        chars_per_token: Average characters per token.
+        per_message_overhead: Tokens added per message for role markers.
+
+    Raises:
+        ValueError: If ``chars_per_token`` is not positive or the overhead is negative.
+
+    Example:
+        >>> from throvex.sdk import ChatMessage
+        >>> ApproxTokenCounter().count([ChatMessage("user", "hello world, how are you?")])
+        (11, 'approximate')
+    """
 
     def __init__(self, chars_per_token: float = 4.0, per_message_overhead: int = 4) -> None:
         if chars_per_token <= 0 or per_message_overhead < 0:
@@ -30,5 +53,6 @@ class ApproxTokenCounter:
         self._overhead = per_message_overhead
 
     def count(self, messages: Sequence[ChatMessage]) -> tuple[int, str]:
+        """Return ``(estimated_tokens, "approximate")``; never less than 1."""
         total = sum(self._overhead + (len(m.content) + len(m.role)) / self._cpt for m in messages)
         return max(1, round(total)), "approximate"

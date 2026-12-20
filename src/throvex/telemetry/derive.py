@@ -34,6 +34,31 @@ class TraceFormatError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class RequestSummary:
+    """Everything the trace says about one request, plus derived latency properties.
+
+    All ``t_*`` fields are monotonic-clock seconds (meaningful as differences) and are ``None``
+    when the request never reached that point. ``state`` is ``None`` for an incomplete trace.
+
+    Attributes:
+        request_id: Server-generated id.
+        client_id: Client identity.
+        priority: Priority the client asked for.
+        prompt_tokens: Prompt length in tokens.
+        max_tokens: Requested output cap.
+        t_received: Time the request was received.
+        t_queued: Time it entered the queue.
+        t_dispatched: Time it got a slot.
+        t_first_token: Time its first token arrived.
+        t_terminal: Time it reached its terminal state.
+        state: Terminal state name, or ``None`` if the trace ended first.
+        reason: Terminal reason (rejection reason, timeout reason, error text).
+        tokens_out: Number of tokens generated.
+        token_times_s: Arrival time of each token (empty if token times were not recorded).
+        estimate_point_s: Admission-time point estimate in seconds, if an estimator was used.
+        estimate_basis: How that estimate was made.
+        effective_max_tokens: ``max_tokens`` after an admission clamp, if one happened.
+    """
+
     request_id: str
     client_id: str
     priority: int
@@ -54,30 +79,36 @@ class RequestSummary:
 
     @property
     def complete(self) -> bool:
+        """True if the trace contains a terminal event for this request."""
         return self.state is not None
 
     @property
     def queue_wait_s(self) -> float | None:
+        """Time from queued to dispatched, or ``None`` if either is missing."""
         if self.t_queued is None or self.t_dispatched is None:
             return None
         return self.t_dispatched - self.t_queued
 
     @property
     def ttft_s(self) -> float | None:
+        """Time to first token, measured from receipt, or ``None`` if no token arrived."""
         return None if self.t_first_token is None else self.t_first_token - self.t_received
 
     @property
     def ttft_from_dispatch_s(self) -> float | None:
+        """Time to first token measured from dispatch (excludes queue wait)."""
         if self.t_first_token is None or self.t_dispatched is None:
             return None
         return self.t_first_token - self.t_dispatched
 
     @property
     def e2e_s(self) -> float | None:
+        """End-to-end latency from receipt to the terminal event."""
         return None if self.t_terminal is None else self.t_terminal - self.t_received
 
     @property
     def tpot_s(self) -> float | None:
+        """Mean time per output token after the first; needs at least 2 tokens and token times."""
         if self.tokens_out < 2 or len(self.token_times_s) != self.tokens_out:
             return None
         return (self.token_times_s[-1] - self.token_times_s[0]) / (self.tokens_out - 1)
@@ -102,12 +133,23 @@ class RequestSummary:
 
     @property
     def itl_s(self) -> tuple[float, ...]:
+        """Inter-token latencies: differences between consecutive token times."""
         t = self.token_times_s
         return tuple(b - a for a, b in zip(t, t[1:], strict=False))
 
 
 @dataclass(frozen=True, slots=True)
 class TraceData:
+    """A parsed trace.
+
+    Attributes:
+        run_id: Run id from the header.
+        wall_time_unix_s: Wall-clock time of the header, in Unix seconds.
+        mono_anchor_s: Monotonic time of the header.
+        requests: One summary per request, in order of first appearance.
+        truncated_tail: True if the last line was malformed and ignored (crash tail).
+    """
+
     run_id: str
     wall_time_unix_s: float
     mono_anchor_s: float
@@ -117,6 +159,18 @@ class TraceData:
 
 @dataclass(frozen=True, slots=True)
 class Stats:
+    """Summary statistics of a list of values (linear-interpolation percentiles).
+
+    Attributes:
+        n: Number of values.
+        mean: Arithmetic mean.
+        p50: Median.
+        p95: 95th percentile.
+        p99: 99th percentile.
+        max: Largest value.
+        p99_min_samples_met: True if ``n`` is at least 1000, the minimum for a meaningful p99.
+    """
+
     n: int
     mean: float
     p50: float
@@ -127,6 +181,7 @@ class Stats:
 
 
 def stats_of(values: list[float]) -> Stats | None:
+    """Summarize ``values``, or return ``None`` if the list is empty."""
     if not values:
         return None
     return Stats(
@@ -156,7 +211,24 @@ def _eff_max(ev: dict[str, object]) -> int | None:
 
 
 def read_trace(lines: Iterable[str]) -> TraceData:
-    """Parse a trace. A malformed final line is tolerated (crash tail); others are errors."""
+    """Parse a trace. A malformed final line is tolerated (crash tail); others are errors.
+
+    Args:
+        lines: The lines of a ``trace.jsonl`` file.
+
+    Returns:
+        The parsed trace.
+
+    Raises:
+        TraceFormatError: On an unknown schema, a missing header, malformed JSON before the last
+            line, times going backwards for a request, a duplicate ``received``, or more than
+            one ``terminal`` event for a request (a visible violation of invariant I1).
+
+    Example:
+        >>> from pathlib import Path
+        >>> data = read_trace(Path("runs/my-run/trace.jsonl").open())  # doctest: +SKIP
+        >>> [r.ttft_s for r in data.requests]  # doctest: +SKIP
+    """
     raw = [ln for ln in lines if ln.strip()]
     events: list[dict[str, object]] = []
     truncated = False
@@ -248,6 +320,20 @@ def read_trace(lines: Iterable[str]) -> TraceData:
 
 @dataclass(frozen=True, slots=True)
 class TraceAggregate:
+    """Aggregate view of a trace.
+
+    Latency statistics cover completed requests only; every other outcome is counted in
+    ``counts`` so failures are never dropped from a report.
+
+    Attributes:
+        counts: Requests per terminal state.
+        incomplete: Requests with no terminal event.
+        queue_wait: Statistics of queue wait.
+        ttft: Statistics of time to first token.
+        tpot: Statistics of time per output token.
+        e2e: Statistics of end-to-end latency.
+    """
+
     counts: dict[str, int]
     incomplete: int
     queue_wait: Stats | None
@@ -257,6 +343,14 @@ class TraceAggregate:
 
 
 def aggregate(requests: Iterable[RequestSummary]) -> TraceAggregate:
+    """Aggregate request summaries into counts and latency statistics.
+
+    Args:
+        requests: Summaries from :func:`read_trace`.
+
+    Returns:
+        A :class:`TraceAggregate`.
+    """
     reqs = list(requests)
     counts = Counter(r.state for r in reqs if r.state is not None)
     done = [r for r in reqs if r.state == "completed"]

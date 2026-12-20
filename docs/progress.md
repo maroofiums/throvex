@@ -38,6 +38,13 @@ rebuilt from the contract pinned by `tests/unit/test_calibrate_and_deploy.py` pl
 recovered from its compiled bytecode. Two mutations of the rebuilt module initially survived the
 tests (the R^2 gate and the choice of decode rate); tests were added that now fail both.
 
+Update 2026-12-19: the verification script ran once on a real build (8 PASS, 1 FAIL, 2 INFO) and
+`calibrate` ran once on a real server. Percentages are unchanged on purpose: package 10 needs every
+FAIL resolved (C3 is open) and its supervised launch/restart path checked on a real server; package 11
+needs rates from a healthy machine (the first run was unrepresentative). The calibration gate was
+tightened (>= 3 repeats, monotone TTFT, non-negative intercept) because the first real run showed
+R^2 alone accepting an impossible fit.
+
 Package 2 credit: 3 of 4. All eight priority readings are done: six papers read in full (appendix D of
 Dai et al. excepted), and slim-serve and Narwhal at README level only (no source code, no Narwhal
 evaluation post), which is why the package is not credited in full. See `docs/research/04-reading-notes.md`.

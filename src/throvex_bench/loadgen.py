@@ -115,6 +115,18 @@ def _write_log(path: str | Path, header: dict[str, Any], records: list[dict[str,
 
 
 def read_client_log(path: str | Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Read a client log written by :func:`run_trace`.
+
+    Args:
+        path: Path of the ``throvex.client/0`` log.
+
+    Returns:
+        ``(header, records)``. Each record has the planned id, class, scheduling lag, HTTP status,
+        server request id, first-chunk time and end time.
+
+    Raises:
+        ValueError: If the schema is not supported.
+    """
     lines = Path(path).read_text(encoding="utf-8").splitlines()
     header = json.loads(lines[0])["header"]
     if header.get("schema") != CLIENT_SCHEMA:

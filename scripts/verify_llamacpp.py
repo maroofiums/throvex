@@ -33,6 +33,30 @@ import httpx
 RESULTS: list[dict[str, Any]] = []
 
 
+def hardware_snapshot() -> dict[str, Any]:
+    """Best-effort machine facts so a slow or noisy result can be interpreted later.
+
+    Uses ``throvex.hardware`` when the package is installed, else falls back to the standard
+    library. Records the CPU model, core counts, OS, governor and power state where readable, and
+    the background CPU load sampled just before the checks.
+    """
+    try:
+        from throvex.hardware.profile import benchmark_warnings, discover_hardware
+
+        hw = discover_hardware(sample_load=True)
+        return {**hw.to_dict(), "warnings": benchmark_warnings(hw)}
+    except Exception:  # noqa: BLE001 - never let diagnostics break verification
+        import os
+        import platform
+
+        return {
+            "os": f"{platform.system()} {platform.release()}",
+            "cpu_model": platform.processor() or platform.machine(),
+            "logical_cores": os.cpu_count(),
+            "note": "throvex not importable; governor, power state and load not recorded",
+        }
+
+
 def record(cid: str, name: str, result: str, evidence: str) -> None:
     RESULTS.append({"id": cid, "name": name, "result": result, "evidence": evidence})
     print(f"[{result:12}] {cid} {name}\n               {evidence}")
@@ -98,6 +122,46 @@ async def wait_idle(c: httpx.AsyncClient, limit_s: float) -> float | None:
     return -1.0
 
 
+async def check_c3(
+    c: httpx.AsyncClient, np_: int, sl: list[dict] | None, long: str = "ignore_eos"
+) -> None:
+    """C3: does ``id_slot`` pin a request to a slot?
+
+    The first real run (2026-12-18) failed this check with busy slots [0, 1] and could not say
+    whether the build ignores ``id_slot`` or whether an earlier probe still occupied slot 0. The
+    probe therefore (1) waits until every slot is idle and records that baseline, (2) samples
+    /slots twice during generation, and (3) answers INCONCLUSIVE, not FAIL, when the baseline was
+    not idle. PASS needs the busy set to equal exactly the requested slot at both samples.
+    """
+    name = "id_slot pins a request to a slot"
+    if sl is None:
+        record("C3", name, "INCONCLUSIVE", "/slots not available")
+        return
+    idle = await wait_idle(c, 60)
+    base = [x.get("id") for x in (await slots(c) or []) if x.get("is_processing")]
+    if idle is None or idle < 0 or base:
+        record("C3", name, "INCONCLUSIVE", f"slots were not idle before the probe (busy: {base})")
+        return
+    target = np_ - 1
+    task = asyncio.create_task(chat(c, max_tokens=3000, id_slot=target, **{long: True}))
+    samples: list[list[int]] = []
+    for delay in (0.5, 1.0):
+        await asyncio.sleep(delay)
+        mid = await slots(c) or []
+        samples.append([x.get("id") for x in mid if x.get("is_processing")])
+    task.cancel()  # closes the connection; C4 checks that this frees the slot
+    await asyncio.gather(task, return_exceptions=True)
+    await wait_idle(c, 20)
+    ok = all(b == [target] for b in samples)
+    record(
+        "C3",
+        name,
+        "PASS" if ok else "FAIL",
+        f"requested slot {target}; slots idle before probe; busy slots during generation: "
+        f"{samples[0]} then {samples[1]}",
+    )
+
+
 async def run_checks(
     c: httpx.AsyncClient, np_: int, ctx: int, help_text: str, health_seen: list[int]
 ) -> None:
@@ -152,23 +216,7 @@ async def run_checks(
     )
     record("C2", "per-slot context equals ctx // slots", verdict, json.dumps(seen))
 
-    # C3 pin a request to a slot
-    if sl is None:
-        record("C3", "id_slot pins a request to a slot", "INCONCLUSIVE", "/slots not available")
-    else:
-        task = asyncio.create_task(chat(c, max_tokens=3000, id_slot=np_ - 1, **{long: True}))
-        await asyncio.sleep(0.5)
-        mid = await slots(c) or []
-        busy = [x.get("id") for x in mid if x.get("is_processing")]
-        task.cancel()  # closes the connection; C4 checks that this frees the slot
-        await asyncio.gather(task, return_exceptions=True)
-        await wait_idle(c, 20)
-        record(
-            "C3",
-            "id_slot pins a request to a slot",
-            "PASS" if busy == [np_ - 1] else "FAIL",
-            f"requested slot {np_ - 1}; busy slots during generation: {busy}",
-        )
+    await check_c3(c, np_, sl, long)
 
     # C4 closing the connection aborts generation
     await wait_idle(c, 30)
@@ -380,7 +428,10 @@ async def main_async(a: argparse.Namespace) -> dict[str, Any]:
                 raise SystemExit("server did not become healthy in time")
             rp = await c.get("/props")
             props = rp.json() if rp.status_code == 200 else {}
-            await run_checks(c, a.slots, a.ctx, help_text, health_seen)
+            if a.c3_only:
+                await check_c3(c, a.slots, await slots(c))
+            else:
+                await run_checks(c, a.slots, a.ctx, help_text, health_seen)
         return {
             "props": props,
             "command": " ".join(cmd),
@@ -420,6 +471,11 @@ def main() -> None:
         default="",
         help='extra llama-server args as one quoted string, e.g. "--flash-attn"',
     )
+    p.add_argument(
+        "--c3-only",
+        action="store_true",
+        help="run only the slot-pinning probe on an idle server (diagnoses a C3 failure)",
+    )
     p.add_argument("--out", default="llamacpp-verification.json")
     a = p.parse_args()
     if a.binary and not a.model:
@@ -433,6 +489,7 @@ def main() -> None:
         "schema": "throvex.llamacpp-verification/0",
         "unix_time": time.time(),
         "python": sys.version.split()[0],
+        "hardware": hardware_snapshot(),
         "slots": a.slots,
         "ctx": a.ctx,
         **info,

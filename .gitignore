@@ -9,3 +9,9 @@ dist/
 bench/reports/raw/
 bench/manifests/*.local.json
 .env
+site/
+.hypothesis/
+runs/
+demo-out/
+*.egg-info/
+.coverage

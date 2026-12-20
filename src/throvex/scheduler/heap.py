@@ -17,6 +17,28 @@ from throvex.sdk.types import QueuedRequest, SchedulerSnapshot
 
 
 class KeyedHeapPolicy:
+    """Base class for policies that order requests by a numeric key (smallest first).
+
+    Subclasses set ``name`` and override :meth:`_key`. Ties are broken by arrival time and then
+    by push order, so the order is total and deterministic.
+
+    Args:
+        compact_slack: Rebuild the heap only when stale entries exceed both this number and the
+            number of live entries.
+
+    Raises:
+        ValueError: If ``compact_slack`` is negative.
+
+    Example:
+        A policy that serves the shortest prompt first::
+
+            class ShortestPromptFirst(KeyedHeapPolicy):
+                name = "shortest-prompt"
+
+                def _key(self, req):
+                    return float(req.prompt_tokens)
+    """
+
     name = "keyed-heap"
 
     def __init__(self, compact_slack: int = 32) -> None:
@@ -28,9 +50,11 @@ class KeyedHeapPolicy:
         self._slack = compact_slack
 
     def _key(self, req: QueuedRequest) -> float:
+        """Return the sort key for ``req`` (smaller is served first). Computed once at push."""
         raise NotImplementedError
 
     def push(self, req: QueuedRequest, now: float) -> None:
+        """Queue ``req``. Raises ``ValueError`` on a duplicate request id."""
         if req.request_id in self._live:
             raise ValueError(f"duplicate request_id in queue: {req.request_id}")
         seq = next(self._seq)
@@ -39,6 +63,7 @@ class KeyedHeapPolicy:
         heapq.heappush(self._heap, (key, req.arrival_s, seq, req.request_id))
 
     def pop(self, snapshot: SchedulerSnapshot, now: float) -> QueuedRequest | None:
+        """Return the request with the smallest key, or ``None`` if the queue is empty."""
         while self._heap:
             _, _, seq, rid = heapq.heappop(self._heap)
             live = self._live.get(rid)
@@ -49,6 +74,7 @@ class KeyedHeapPolicy:
         return None
 
     def remove(self, request_id: str) -> bool:
+        """Drop a request by id in O(1) (lazy). Returns True if it was queued."""
         if self._live.pop(request_id, None) is None:
             return False
         self._maybe_compact()
@@ -63,4 +89,5 @@ class KeyedHeapPolicy:
             heapq.heapify(self._heap)
 
     def __len__(self) -> int:
+        """Return the number of live (not removed) requests."""
         return len(self._live)

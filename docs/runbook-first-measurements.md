@@ -39,6 +39,7 @@ python scripts/verify_llamacpp.py --binary /path/to/llama-server --model /path/t
 
 Send me `llamacpp-verification.json`. Any FAIL or INCONCLUSIVE changes the adapter or the docs; I
 will not mark package 10 complete until each of C1 to C9 is PASS or has an agreed workaround.
+If C3 FAILs, re-run it alone on an idle server with `--c3-only` before concluding anything.
 Copy the C10 suggestion into `[tokens]` in your config.
 
 ## 2. Validate and calibrate
@@ -50,7 +51,11 @@ throvex calibrate my.toml --out calibration.json
 ```
 
 Add the printed `[estimator]` section to `my.toml` only if rates were reported. If the output says
-"no reliable rates", do not invent them; send me `calibration.json`.
+"no reliable rates", do not invent them; send me `calibration.json`. Use `--repeats 3` or more: with
+fewer, no prefill rate is reported. The artifact now records the CPU model, governor, power state and
+background CPU load; close other programs first and check `warnings`. Rates of a few tokens/s for a
+small model, or a prefill that is slower per token than decode, mean the machine was disturbed: fix
+the environment and repeat (the first real run on 2026-12-18 was like this).
 
 ## 3. EQ2: what does THROVEX add? (same trace, two targets)
 

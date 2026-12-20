@@ -165,3 +165,23 @@ Still before any run exists.
 - **SLO defaults.** Strict and relaxed TPOT SLOs are 5x and 25x the per-token time measured at
   concurrency 1 by `calibrate` (Sarathi-Serve), instead of arbitrary constants.
 - **Metrics.** Also report normalized latency (e2e / output tokens) for comparison with the literature.
+
+## 7. Amendments before any experiment (2026-12-19, after the first real llama.cpp checks)
+
+Still before any inference-level experiment. These add **prerequisites**; no hypothesis, disproof
+criterion or threshold changes. (Artifacts: `bench/results/llamacpp-real-2026-12-18/`.)
+
+- **H6 is blocked** until C3 (slot pinning) is resolved and C7 (slot save/restore) is repeated at
+  realistic KV sizes. C3 FAILED on build b13368 with busy slots [0, 1]; the artifact cannot say
+  whether `id_slot` is ignored or the probe overlapped an earlier request. The probe was rewritten
+  (idle baseline, two samples, INCONCLUSIVE when not idle, `--c3-only`).
+- **H4 and EQ1 need at least four slots** and enough cores: with two slots there is almost no room
+  for a concurrency cap below the slot count.
+- **H1 to H3 need a machine with plausible per-token costs.** The first calibration (prefill 2.3,
+  decode 3.1 tokens/s for a 0.5B Q4 model) is treated as a disturbed environment and is not used. By
+  arithmetic, a 400-request replay at 64 output tokens would take about 1.8 hours of decode alone.
+- **Calibration gate tightened.** A prefill rate is reported only with at least 3 repeats per prompt
+  length, a monotone median TTFT and a non-implausibly-negative intercept, in addition to
+  slope > 0 and R^2 >= 0.8. `calibrate` also warns when prefill costs more per token than decode.
+- **Measurement hygiene.** Verification and calibration artifacts now record the CPU model, OS,
+  governor, power state and background CPU load, so a slow result can be interpreted afterwards.

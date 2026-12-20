@@ -26,6 +26,12 @@ from throvex.sdk.types import QueuedRequest
 
 
 class SjfEstimatePolicy(KeyedHeapPolicy):
+    """Serve the request with the smallest estimated service time (registered as ``sjf-estimate``).
+
+    Needs an ``[estimator]`` section: ``requires_estimator`` is True, so the runtime refuses to
+    start without one.
+    """
+
     name = "sjf-estimate"
     requires_estimator = True  # without estimates it silently degrades to FCFS
 

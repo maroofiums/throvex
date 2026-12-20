@@ -32,10 +32,27 @@ T = TypeVar("T")
 
 
 class RegistryError(Exception):
-    pass
+    """A component name is unknown, ambiguous, or the created object breaks the contract."""
 
 
 class Registry(Generic[T]):
+    """Maps names to factories for one extension point (built-ins plus entry-point plugins).
+
+    Four instances exist: ``SCHEDULERS``, ``ADMISSION``, ``ESTIMATORS`` and ``BACKENDS``.
+
+    Args:
+        group: Entry-point group name, for example ``"throvex.scheduler"``.
+        builtins: Built-in factories by name.
+        protocol: Protocol every created object must satisfy.
+
+    Example:
+        >>> from throvex.registry import SCHEDULERS
+        >>> SCHEDULERS.names()
+        ['fcfs', 'priority', 'sjf-estimate']
+        >>> SCHEDULERS.create("fcfs").name
+        'fcfs'
+    """
+
     def __init__(self, group: str, builtins: dict[str, Callable[..., T]], protocol: type) -> None:
         self.group = group
         self._builtins = dict(builtins)
@@ -52,9 +69,29 @@ class Registry(Generic[T]):
         return found
 
     def names(self) -> list[str]:
+        """Return the sorted names of all built-ins and discovered plugins.
+
+        Raises:
+            RegistryError: If a plugin shadows a built-in or two plugins claim one name.
+        """
         return sorted(set(self._builtins) | set(self._plugins()))
 
     def create(self, name: str, **kwargs: Any) -> T:
+        """Create a component by name.
+
+        Args:
+            name: Registered name.
+            **kwargs: Options passed to the factory.
+
+        Returns:
+            The new component.
+
+        Raises:
+            RegistryError: If the name is unknown, the object does not satisfy the protocol, or
+                its ``name`` attribute differs from the registered name.
+            TypeError: If the factory rejects the options.
+            ValueError: If the factory validates the options and rejects them.
+        """
         if name in self._builtins:
             factory: Callable[..., T] = self._builtins[name]
         else:

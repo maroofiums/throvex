@@ -44,6 +44,16 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class GatewayConfig:
+    """Settings of the HTTP gateway (built from ``[server]`` by the runtime).
+
+    Attributes:
+        model_name: Model name echoed in responses.
+        default_max_tokens: ``max_tokens`` when the client sends none.
+        retry_after_s: ``Retry-After`` value on 429 responses.
+        disconnect_poll_s: Polling interval for client-disconnect detection.
+        ignore_unsupported_params: Accept and drop unsupported parameters instead of 400.
+    """
+
     model_name: str = "throvex-model"
     default_max_tokens: int = 256
     retry_after_s: int = 1
@@ -83,6 +93,23 @@ def create_app(
     on_startup: Callable[[], Awaitable[None]] | None = None,
     on_shutdown: Callable[[], Awaitable[None]] | None = None,
 ) -> FastAPI:
+    """Build the FastAPI application that fronts a dispatcher.
+
+    Routes: ``POST /v1/chat/completions``, ``GET /healthz``, ``GET /readyz`` and
+    ``GET /metrics``. See the HTTP API reference for fields, errors and headers.
+
+    Args:
+        dispatcher: Dispatcher that owns queueing and slots.
+        backend: Backend, used only for the readiness probe.
+        config: Gateway settings.
+        token_counter: Prompt token counter. Defaults to :class:`ApproxTokenCounter`.
+        metrics: Prometheus observer served on ``/metrics``. Without it the route answers 404.
+        on_startup: Awaited when the app starts (the runtime uses it to start the backend).
+        on_shutdown: Awaited after the dispatcher has been shut down.
+
+    Returns:
+        The application. Serve it with uvicorn.
+    """
     cfg = config or GatewayConfig()
     counter: TokenCounter = token_counter or ApproxTokenCounter()
 

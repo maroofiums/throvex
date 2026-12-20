@@ -52,6 +52,7 @@ def paired_bootstrap_diff(
 
 
 def p(q: float) -> Callable[[Sequence[float]], float]:
+    """Return a statistic function computing the ``q``-th percentile (0 to 100)."""
     return lambda xs: percentile(xs, q)
 
 
