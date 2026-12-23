@@ -119,3 +119,9 @@ def test_kendall_tau_known_values():
     assert kendall_tau([1, 1, 1], [1, 2, 3]) is None
     assert kendall_tau([1, 2, 3, 4], [1, 3, 2, 4]) == pytest.approx(4 / 6)
     assert kendall_tau([1.0], [1.0]) is None
+
+
+def test_w6_code_localization_shape():
+    t = make_trace("W6", {"type": "poisson", "rate_rps": 0.2}, 500, 0)
+    assert {r.cls for r in t.requests} == {"locate"}
+    assert all(2400 <= r.prompt_tokens <= 2800 and 40 <= r.max_tokens <= 80 for r in t.requests)

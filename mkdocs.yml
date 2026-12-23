@@ -63,6 +63,7 @@ nav:
       - Write a backend adapter: how-to/write-backend.md
       - Use llama.cpp and verify it: how-to/use-llamacpp.md
       - Calibrate the estimator: how-to/calibrate-estimator.md
+      - Serve a code-localization agent: how-to/serve-a-code-agent.md
       - Benchmark and compare policies: how-to/benchmark.md
       - Read traces and metrics: how-to/read-traces.md
       - Troubleshoot: how-to/troubleshooting.md

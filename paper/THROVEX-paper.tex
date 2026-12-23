@@ -1,6 +1,6 @@
-\documentclass[11pt,a4paper]{article}
+\documentclass[10pt,a4paper]{article}
 
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=0.9in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{lmodern}
 \usepackage{microtype}
@@ -24,8 +24,8 @@
 
 \setlist{itemsep=2pt,topsep=4pt,parsep=0pt}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{5pt}
-\renewcommand{\arraystretch}{1.15}
+\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.08}
 \newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\tbm}{\textbf{[to be measured]}}
@@ -36,7 +36,7 @@
 \title{\textbf{THROVEX: An Extensible, Trace-Driven Orchestration Layer\\ for CPU-First LLM Serving}\\[4pt]
 \large Engineering the infrastructure behind intelligent AI systems}
 \author{Muhammad Maroof\\ Independent Researcher, Karachi, Pakistan\\ \texttt{maroofiums@gmail.com}}
-\date{Preprint, version 2.0 --- 20 December 2026}
+\date{Preprint, version 2.0 --- 23 December 2026}
 
 \begin{document}
 \maketitle
@@ -162,6 +162,9 @@ llama-cpp-python with a bounded queue, deadlines, cancellation and metrics) and 
 with profile-based, SLO-aware admission). We read only their published READMEs and changelogs, not their source code, and neither is peer
 reviewed. The generic queue-admit-cancel-observe layer is therefore not a contribution. THROVEX's distinct ground is CPU-first orchestration of
 one \code{llama-server}, a plugin surface for policies and estimators, and controlled, pre-registered experiments.
+
+\paragraph{Prompt construction for small local agents.}
+THROVEX does not decide what goes into a prompt. One companion project does: astgraph \citep{astgraph} builds a repository map for a small local model and fills a fixed token budget, so the map never exceeds its budget by construction. For THROVEX this matters only because the prompt length of such a client is capped and known before the request is queued, which an admission policy can use. Their paper reports, for Gemma 4 E4B on one T4 with a 2048-token map, mean prompts of about 2.6k tokens and about 60 generated tokens; benchmark workload W6 (Section~\ref{sec:method}) takes those two centres and assumes the spread around them. We make no claim about the agent's accuracy under any scheduling policy.
 
 %------------------------------------------------------------------
 \section{Design}
@@ -452,7 +455,7 @@ The supervised launch and restart path against a real \code{llama-server} (verif
 \label{sec:method}
 
 \paragraph{Workloads and traffic.}
-Five versioned workloads: W1 short prompts and short outputs, W2 long prompts and short outputs, W3 short prompts and long outputs, W4 a heavy-tailed mix (80\% short, 20\% long with log-normal output length), and W5 the W4 mix under bursty on-off arrivals.
+Six versioned workloads: W1 short prompts and short outputs, W2 long prompts and short outputs, W3 short prompts and long outputs, W4 a heavy-tailed mix (80\% short, 20\% long with log-normal output length), W5 the W4 mix under bursty on-off arrivals, and W6 a code-localization agent (one class, prompts of 2400 to 2800 tokens, 40 to 80 generated tokens; the centres come from the astgraph paper, the spread is our assumption, and W6 is a shape, not a measurement of any real agent). A llama.cpp server started with \code{-np 2 -c 4096} gives each slot 2048 tokens, which cannot hold a W6 request, so W6 needs a larger context per slot than the real-engine checks used.
 These correspond to the short, long, mixed and burst workloads of the project's evidence plan, evaluated at concurrency 1, 2, 4 and 8 where the slot count allows. A trace fixes every request's size, class, client and arrival time from a seed, and embeds the workload definition and its hash,
 so two policies can be replayed on identical traffic. Arrivals are Poisson, uniform or on-off.
 
@@ -482,8 +485,8 @@ Amendments made before any experiment are logged (two rounds so far, 14 and 15 D
 The hypotheses below are fixed before any inference-level experiment exists. Effect-size thresholds, marked [T], are provisional and will be frozen after an exploratory phase and before each confirmatory run. A hypothesis that fails is reported as failed.
 \emph{All entries are \tbm.}
 
-\begin{table}[t]
-\centering\small
+\begin{table}[!tbp]
+\centering\footnotesize
 \begin{tabularx}{\textwidth}{@{}l X X@{}}
 \toprule
 ID & Hypothesis (abridged) & Disproved if\\
@@ -505,7 +508,7 @@ H7 & Per-request CPU/GPU placement on one node (deferred: requires CUDA hardware
 \paragraph{Exploratory questions.}
 EQ1: capacity as a function of slots, threads, batch size and context per slot. EQ2: what THROVEX adds relative to calling \code{llama-server} directly (Section~\ref{sec:overhead} reports the first part).
 EQ3: rank quality (Kendall $\tau$) and error of the heuristic estimator against measured service time. EQ4: prefill and decode rates as a function of prompt length and concurrency (Section~\ref{sec:calib} gives a first, noisy sample).
-EQ5: generation stalls, the largest inter-token gap of running slots when a long prompt arrives, as a function of prompt length and batch flags. EQ6: measured saturation rate against the rate implied by calibrated per-token costs, reported as a ratio with no threshold.
+EQ5: generation stalls, the largest inter-token gap of running slots when a long prompt arrives, as a function of prompt length and batch flags. EQ6: measured saturation rate against the rate implied by calibrated per-token costs, reported as a ratio with no threshold. EQ7 (added in round 4): on W6, how much of the engine-side queueing and per-request latency is explained by prompt length alone, since the prompt length is nearly constant; this asks whether ordering has anything to act on when request sizes barely differ, and has no threshold.
 
 \subsection{Status after the real-engine checks, and amendment log}
 \label{sec:amend}
@@ -515,7 +518,7 @@ The checks of Section~\ref{sec:real} and the calibration of Section~\ref{sec:cal
 \item H4 and EQ1 vary slot count and a concurrency cap below it. The current configuration has two slots, which leaves almost no room for a cap; a configuration with at least four slots and enough cores is a prerequisite.
 \item H1 to H3 need a machine whose per-token costs are plausible for the model; Section~\ref{sec:calib} explains why the first calibration does not yet qualify.
 \end{itemize}
-Amendments before any inference-level experiment: round 1 (14 December 2026), round 2 (15 December 2026), and round 3 (19 December 2026, this revision: the prerequisites above; to be committed and tagged together with this revision).
+Amendments before any inference-level experiment: round 1 (14 December 2026), round 2 (15 December 2026), and round 3 (19 December 2026: the prerequisites above), and round 4 (23 December 2026, this revision: workload W6 and EQ7 added; no hypothesis, disproof criterion or threshold changed; to be committed and tagged together with this revision).
 
 %------------------------------------------------------------------
 \section{Preliminary Results}
@@ -660,7 +663,7 @@ Before the exploratory phase the calibration will be repeated on a quiet, docume
 
 \subsection{Not yet measured}
 \label{sec:unmeasured}
-No scheduling policy has been run through THROVEX on a real inference engine. Unmeasured: H1 to H6 and EQ1, EQ3 to EQ6; the second half of EQ2 (THROVEX against a direct \code{llama-server}); slot pinning (C3 failed); save and restore at realistic KV sizes; the supervised launch and restart path on a real \code{llama-server};
+No scheduling policy has been run through THROVEX on a real inference engine. Unmeasured: H1 to H6 and EQ1, EQ3 to EQ7; the second half of EQ2 (THROVEX against a direct \code{llama-server}); slot pinning (C3 failed); save and restore at realistic KV sizes; the supervised launch and restart path on a real \code{llama-server};
 the accuracy of the approximate prompt-token counter on natural text; the order in which the engine drains its own queue (C9 shows queueing, not order); the Grafana dashboard; and a calibration that reflects what the engine can do on a healthy machine. The concurrency levels 4 and 8 of the evidence plan require a machine with at least that many slots.
 
 %------------------------------------------------------------------
@@ -705,8 +708,8 @@ The framework, its tests and this manuscript were developed in collaboration wit
 Source code: \url{https://github.com/maroofiums/throvex}. The raw files for Sections~\ref{sec:overhead} and~\ref{sec:sanity} are in the repository under \code{bench/results/}; the verification and calibration artifacts of Sections~\ref{sec:real} and~\ref{sec:calib} are in \code{bench/results/llamacpp-real-2026-12-18/} with SHA-256 checksums.
 
 %------------------------------------------------------------------
-\begin{thebibliography}{99}
-\setlength{\itemsep}{2pt}
+\begin{thebibliography}{99}\footnotesize
+\setlength{\itemsep}{1pt}
 \bibitem[Yu et~al.(2022)]{orca} Yu, G.-I., Jeong, J.~S., Kim, G.-W., Kim, S., Chun, B.-G. Orca: A Distributed Serving System for Transformer-Based Generative Models. \emph{OSDI}, 2022, pp.\ 521--538.
 \bibitem[Kwon et~al.(2023)]{vllm} Kwon, W., et al. Efficient Memory Management for Large Language Model Serving with PagedAttention. \emph{SOSP}, 2023, pp.\ 611--626.
 \bibitem[Agrawal et~al.(2024)]{sarathi} Agrawal, A., et al. Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve. \emph{OSDI}, 2024. arXiv:2403.02310.
@@ -720,6 +723,7 @@ Source code: \url{https://github.com/maroofiums/throvex}. The raw files for Sect
 \bibitem[NVIDIA(2026)]{trtllm} NVIDIA. TensorRT-LLM. \url{https://github.com/NVIDIA/TensorRT-LLM} (software).
 \bibitem[slim-serve(2026)]{slimserve} slim-serve 0.1.0. Python Package Index, October 2026 (software; README only).
 \bibitem[narwhal-inference(2026)]{narwhal} narwhal-inference 0.13.0. Python Package Index, 2026 (software; README and changelog only).
+\bibitem[Maroof(2026)]{astgraph} Maroof, M. AST-Compressed Code Graphs for Gemma 4 Agents: What a Small Local Model Gains from a Budgeted Repository Map. Gemma 4 Developer Agent paper track, 2026. \url{https://github.com/maroofiums/astgraph-gemma}.
 \bibitem[Gerganov et~al.(2026)]{llamacpp} Gerganov, G., et al. llama.cpp. \url{https://github.com/ggml-org/llama.cpp} (software; build b13368-7b923e60a used here).
 \bibitem[Qwen Team(2024)]{qwen} Qwen Team. Qwen2.5 Technical Report. arXiv:2412.15115, 2024 (model family used for the real-engine checks).
 \end{thebibliography}
@@ -748,7 +752,7 @@ The command used for the real build was \code{llama-server -m <Qwen2.5-0.5B-Inst
 \section{Mapping the project presentation to this paper}
 \label{app:map}
 \begin{table}[ht]
-\centering\small
+\centering\footnotesize
 \begin{tabularx}{\textwidth}{@{}L{4.6cm} X@{}}
 \toprule
 Presentation element & Status in V1 as reported here\\
@@ -762,7 +766,7 @@ Dispatcher, backend adapter, backend health & implemented; real-build checks 8 o
 Observability: TTFT, ITL, TPOT, E2E, queue time, throughput & derived from the event trace; Prometheus observer and Grafana dashboard implemented\\
 CPU/RAM/GPU/VRAM utilization where supported & hardware facts recorded in the manifest; continuous utilization sampling is not part of the results reported\\
 Dashboard, benchmark history (presentation lists Streamlit and SQLite) & not part of the implemented V1 reported here; traces and manifests are files in fresh run directories\\
-Evidence plan: concurrency 1, 2, 4, 8; short, long, mixed, burst & workloads W1--W5; concurrency levels limited by slot count; \tbm\\
+Evidence plan: concurrency 1, 2, 4, 8; short, long, mixed, burst & workloads W1--W6; concurrency levels limited by slot count; \tbm\\
 Policies compared: FCFS, priority, cost-aware & H1 compares four orderings; priority is not a hypothesis target because the header is client-controlled\\
 Metrics: fairness, starvation, P50/P95 TTFT and E2E, throughput, queue time, failure rate, utilization & Section~\ref{sec:method}; fairness is H5; utilization not reported\\
 Stack: Python, asyncio, FastAPI, HTTPX, Pydantic, llama.cpp, GGUF, Pytest & as implemented (plus uvicorn, prometheus-client, psutil, typer, Hypothesis)\\

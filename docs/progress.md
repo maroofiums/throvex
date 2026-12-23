@@ -21,7 +21,7 @@ performance or research results: no experiment has been run.
 | 10 | llama.cpp adapter: supervision, HTTP/SSE, restart, stub contract tests, verification script | 14 | 9 |
 | 10b | (part of 10) run the verification script on a real build and resolve every FAIL | - | (5 of the 14 above are not yet earned) |
 | 11 | `calibrate` command (measured prefill/decode rates) | 4 | 4 |
-| 12 | Benchmark harness: open-loop load generator, workloads W1 to W5, manifests, report generator | 10 | 10 |
+| 12 | Benchmark harness: open-loop load generator, workloads W1 to W6, manifests, report generator | 10 | 10 |
 | 13 | Prometheus config and Grafana dashboard | 3 | 3 |
 | 14 | First real measurements (EQ2, EQ1) and V1 acceptance review | 5 | 0 |
 | | **Total** | **100** | **89** |

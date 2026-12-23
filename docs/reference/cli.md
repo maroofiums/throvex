@@ -32,7 +32,7 @@ Requires the `bench` extra (`pip install -e ".[bench]"`).
 
 | Command | Purpose |
 |---|---|
-| `make-trace WORKLOAD OUT` | Generate a seeded arrival trace. `WORKLOAD` is `W1` to `W5`. Options: `--rate`, `--n` (1000), `--seed` (0), `--arrival` (`poisson`, `uniform` or `onoff`), `--on-s`, `--off-s`, `--clients`. |
+| `make-trace WORKLOAD OUT` | Generate a seeded arrival trace. `WORKLOAD` is `W1` to `W6`. Options: `--rate`, `--n` (1000), `--seed` (0), `--arrival` (`poisson`, `uniform` or `onoff`), `--on-s`, `--off-s`, `--clients`. |
 | `run TRACE OUT` | Replay a trace open-loop against a running server and write a client log. Options: `--url` (default `http://127.0.0.1:8000`), `--speed` (time compression, 1.0 is real time), `--body-extra` (JSON merged into every body). |
 | `report CLIENT_LOG OUT_DIR` | Build `report.json` and `report.md` from stored files. Options: `--run-dir` (server run directory), `--slo-ttft-s` (5.0), `--slo-tpot-s` (0.5), `--label`, `--synthetic/--no-synthetic`. |
 | `compare CLIENT_A CLIENT_B` | Paired bootstrap comparison of two runs of the same trace. Options: `--metric` (`client_ttft` or `client_e2e`), `--cls`, `--stat` (percentile, default 95). |

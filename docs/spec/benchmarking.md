@@ -19,7 +19,7 @@ exists. Source: `src/throvex_bench/`. Method decision: ADR 0009. Hypotheses: `do
   record stores the scheduling lag. If the p99 lag exceeds 0.05 s (provisional) the report says the run
   is not a valid open-loop measurement.
 - **Workloads (versioned, initial definitions).** W1 short/short, W2 long prompt/short output,
-  W3 short prompt/long output, W4 mixed heavy tail (80% short, 20% long), W5 W4 mix with on-off bursts.
+  W3 short prompt/long output, W4 mixed heavy tail (80% short, 20% long), W5 W4 mix with on-off bursts, W6 a code-localization agent (about 2.6k-token prompts, about 60-token answers; centre from the astgraph paper, spread assumed).
 - **Reports** join the client log with the server trace by `X-Request-Id`, and report: outcomes
   by client status and server terminal state, client and server latency (p50/p95/p99 with sample
   counts and a flag when fewer than 1000 samples), per-class statistics, goodput under an SLO

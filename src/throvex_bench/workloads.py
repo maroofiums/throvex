@@ -5,6 +5,11 @@ policies can be compared on IDENTICAL traffic (paired design, ADR 0009). The wor
 its hash are embedded in the trace header; changing a definition changes the hash, so frozen
 (pre-registered) definitions cannot drift silently. Numbers below are initial definitions and
 are not claims about real traffic.
+
+``W6`` is application-shaped rather than generic: its centre (about 2.6k prompt tokens, about 60
+generated tokens) comes from the astgraph paper (a 2048-token repository map plus system prompt and
+issue; Gemma 4 E4B, greedy decoding). The spread around those centres is an assumption, not a
+measurement.
 """
 
 from __future__ import annotations
@@ -75,6 +80,9 @@ WORKLOADS: dict[str, dict[str, Any]] = {
                {"name": "long", "weight": 0.2, "prompt": _u(128, 1024),
                 "output": {"type": "lognormal", "mu": math.log(200), "sigma": 0.5, "low": 64, "high": 512}},
            ]},
+    "W6": {"description": "code-localization agent (astgraph, 2k map budget): ~2.6k-token prompts, ~60-token answers",
+           "version": WORKLOAD_VERSION,
+           "classes": [{"name": "locate", "weight": 1.0, "prompt": _u(2400, 2800), "output": _u(40, 80)}]},
 }  # fmt: skip
 
 

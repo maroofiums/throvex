@@ -38,7 +38,7 @@ Last updated: 2026-12-19. Implemented rows are unit-tested. The llama.cpp adapte
 | Exact prompt token counting (backend tokenizer) | V1 | Proposed | Backend | none; gateway currently approximates and labels it |
 | Authentication, TLS, per-client limits | not planned for V1 | Proposed | n/a | none |
 | Resource sampling (CPU/RAM) | V1 | Proposed | THROVEX | none |
-| Benchmark harness: workloads W1-W5, seeded paired traces, open-loop load generator, trace-derived reports, paired bootstrap compare (docs/spec/benchmarking.md) | V1 | Implemented (synthetic backends only) | THROVEX | unit + live-server tests, mutation-checked |
+| Benchmark harness: workloads W1-W6, seeded paired traces, open-loop load generator, trace-derived reports, paired bootstrap compare (docs/spec/benchmarking.md) | V1 | Implemented (synthetic backends only) | THROVEX | unit + live-server tests, mutation-checked |
 | Continuous batching | n/a | Not a THROVEX feature | Backend | n/a |
 | Slot count, threads, context per slot selection | V1/V2 | Proposed | Shared | none |
 | Ageing, EDF, fair (VTC) policies | V2 | Proposed | THROVEX | none |

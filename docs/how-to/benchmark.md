@@ -18,7 +18,7 @@ A trace fixes every request (size, class, client, time) from a seed:
 throvex-bench make-trace W4 trace-w4.jsonl --rate 0.8 --n 500 --seed 1 --clients 4
 ```
 
-`W1` to `W5` are the frozen workloads. The same arguments always produce the same file.
+`W1` to `W6` are the workloads. The same arguments always produce the same file.
 
 ## 2. Run it under policy A
 

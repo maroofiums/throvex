@@ -19,6 +19,7 @@ EXPECTED = {
     "03_custom_admission_policy.py": ["short completed None", "long rejected prompt_too_long"],
     "04_read_a_trace.py": ["counts: {'completed': 3}"],
     "05_http_in_process.py": ["200", "t0t1t2", "trace written: True"],
+    "06_astgraph_agent.py": ["map within budget: True", "locate-1 completed"],
 }
 
 
